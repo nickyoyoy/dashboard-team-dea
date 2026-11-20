@@ -6,7 +6,6 @@ import {
   Users,
   Search,
   RefreshCw,
-  Download,
   Flame,
   MessageCircle,
   ExternalLink,
@@ -148,42 +147,6 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
     setUpdatingId(null);
   };
 
-  const handleExportCSV = () => {
-    const headers = [
-      'Nama Customer',
-      'Kontak WhatsApp',
-      'Varian Parfum Favorit',
-      'Terakhir Belanja (Callback)',
-      'Total Belanja (Qty)',
-      'Tier Spender',
-      'Domisili Kota',
-      'Domisili Provinsi',
-      'Status Follow Up CS',
-    ];
-
-    const rows = filteredRecords.map((r) => [
-      `"${r.nama.replace(/"/g, '""')}"`,
-      `"${r.kontak}"`,
-      `"${r.varianFavorit}"`,
-      `"${r.terakhirBelanja}"`,
-      r.totalBelanjaQty,
-      `"${r.tierSpender}"`,
-      `"${r.kota}"`,
-      `"${r.provinsi}"`,
-      `"${r.statusFollowUp}"`,
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\r\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `customer_profiling_export_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   // Helper for variant badge styling
   const getVariantBadgeStyle = (variant: string) => {
     const v = variant.toLowerCase();
@@ -288,16 +251,6 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-600' : ''}`} />
             <span>{isSyncing ? 'Menyinkronkan...' : 'Sync Live'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#127a60] hover:bg-[#0f6852] rounded-lg shadow-sm transition cursor-pointer"
-            title="Download CSV hasil filter"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV ({filteredRecords.length})</span>
           </button>
         </div>
       </div>

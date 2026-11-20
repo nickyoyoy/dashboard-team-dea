@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Download,
   RefreshCw,
   TrendingUp,
   Wallet,
@@ -14,7 +13,7 @@ interface HeaderProps {
   crmSource: 'live' | 'snapshot';
   isSyncing: boolean;
   onSyncLive: () => void;
-  onExport: () => void;
+  onExport?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,7 +22,6 @@ export const Header: React.FC<HeaderProps> = ({
   crmSource,
   isSyncing,
   onSyncLive,
-  onExport,
 }) => {
   return (
     <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 backdrop-blur-md bg-white/95">
@@ -86,16 +84,6 @@ export const Header: React.FC<HeaderProps> = ({
               aria-hidden="true"
             />
             <span>{isSyncing ? 'Menyinkronkan...' : crmSource === 'live' ? 'WACOMMERCE Live' : 'Sync Live API'}</span>
-          </button>
-
-          {/* Export Button */}
-          <button
-            type="button"
-            onClick={onExport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#127a60] hover:bg-[#0e634e] text-white font-semibold text-xs transition shadow-2xs"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Ekspor CSV</span>
           </button>
         </div>
       </div>
