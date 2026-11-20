@@ -80,15 +80,9 @@ export const App: React.FC = () => {
     return computeCrmSummary(crmOrders, crmMonth);
   }, [crmOrders, crmMonth]);
 
-  const totalTeamOmzet =
-    crmSummary.timActualOmzet + mockCustomerHappinessSummary.actualRevenueAttributed;
-  const totalTeamPayout = crmSummary.totalPayoutTim;
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col font-sans">
       <Header
-        totalTeamOmzet={totalTeamOmzet}
-        totalTeamPayout={totalTeamPayout}
         crmSource={crmSource}
         isSyncing={isCrmSyncing}
         onSyncLive={() => loadCrmData(true)}

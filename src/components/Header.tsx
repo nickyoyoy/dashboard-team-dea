@@ -1,15 +1,12 @@
 import React from 'react';
 import {
   RefreshCw,
-  TrendingUp,
-  Wallet,
   Sparkles,
 } from 'lucide-react';
-import { formatCurrencyIDR } from '../utils/formatters';
 
 interface HeaderProps {
-  totalTeamOmzet: number;
-  totalTeamPayout: number;
+  totalTeamOmzet?: number;
+  totalTeamPayout?: number;
   crmSource: 'live' | 'snapshot';
   isSyncing: boolean;
   onSyncLive: () => void;
@@ -17,8 +14,6 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  totalTeamOmzet,
-  totalTeamPayout,
   crmSource,
   isSyncing,
   onSyncLive,
@@ -51,27 +46,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right: Compact Executive Summary Pills + Global Actions */}
+        {/* Right: Global Actions */}
         <div className="flex items-center flex-wrap gap-2">
-          {/* Compact Inline Executive Summary */}
-          <div className="hidden xl:flex items-center gap-3 bg-slate-50/90 border border-slate-200/80 px-3 py-1.5 rounded-xl text-2xs">
-            <div className="flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
-              <span className="text-slate-500">Omzet Team Dea:</span>
-              <strong className="text-slate-900 font-bold tabular-nums">
-                {formatCurrencyIDR(totalTeamOmzet)}
-              </strong>
-            </div>
-            <span className="text-slate-300">|</span>
-            <div className="flex items-center gap-1.5">
-              <Wallet className="w-3.5 h-3.5 text-[#127a60] shrink-0" aria-hidden="true" />
-              <span className="text-slate-500">Total Payout CS:</span>
-              <strong className="text-[#127a60] font-bold tabular-nums">
-                {formatCurrencyIDR(totalTeamPayout)}
-              </strong>
-            </div>
-          </div>
-
           {/* Sync WACOMMERCE Button */}
           <button
             type="button"
