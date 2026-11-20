@@ -34,6 +34,51 @@ export default defineConfig({
             res.end(JSON.stringify({ ok: false, error: message }));
           }
         });
+
+        server.middlewares.use('/api/nocodb/records', async (req, res) => {
+          try {
+            const baseUrl = (
+              process.env.VITE_NOCODB_URL ||
+              'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io'
+            ).replace(/\/$/, '');
+            const token =
+              process.env.VITE_NOCODB_TOKEN ||
+              'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
+            const tableId = process.env.VITE_NOCODB_TABLE_ID || 'm9p1t50903viz2k';
+
+            const queryPart = (req.url || '').includes('?')
+              ? '?' + (req.url || '').split('?')[1]
+              : '';
+            const targetUrl = `${baseUrl}/api/v2/tables/${tableId}/records${queryPart}`;
+
+            const fetchOpts: RequestInit = {
+              method: req.method || 'GET',
+              headers: {
+                'xc-token': token,
+                Accept: 'application/json',
+              },
+            };
+
+            if (req.method === 'PATCH' || req.method === 'POST' || req.method === 'PUT') {
+              (fetchOpts.headers as Record<string, string>)['Content-Type'] = 'application/json';
+              const chunks: Buffer[] = [];
+              for await (const chunk of req) {
+                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              }
+              fetchOpts.body = Buffer.concat(chunks).toString('utf8');
+            }
+
+            const fetchRes = await fetch(targetUrl, fetchOpts);
+            res.statusCode = fetchRes.status;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            const data = await fetchRes.text();
+            res.end(data);
+          } catch (err: unknown) {
+            res.statusCode = 502;
+            const message = err instanceof Error ? err.message : 'Failed to fetch from NocoDB';
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        });
       },
     },
   ],

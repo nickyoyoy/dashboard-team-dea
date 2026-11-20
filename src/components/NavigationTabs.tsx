@@ -1,12 +1,13 @@
 import React from 'react';
 import { TeamDeaTab } from '../types';
-import { HeartHandshake, Users } from 'lucide-react';
+import { HeartHandshake, Users, Sparkles } from 'lucide-react';
 
 interface NavigationTabsProps {
   activeTab: TeamDeaTab;
   onTabChange: (tab: TeamDeaTab) => void;
   crmCsCount: number;
   campaignCount: number;
+  customerCount?: number;
 }
 
 export const NavigationTabs: React.FC<NavigationTabsProps> = ({
@@ -14,8 +15,16 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   onTabChange,
   crmCsCount,
   campaignCount,
+  customerCount = 1525,
 }) => {
   const tabs = [
+    {
+      id: 'customer-profiling' as TeamDeaTab,
+      label: 'Customer Profiling (TikTok)',
+      icon: Sparkles,
+      badge: `${customerCount >= 1000 ? (customerCount / 1000).toFixed(1) + 'k' : customerCount} Cust`,
+      activeIconColor: 'text-violet-600',
+    },
     {
       id: 'crm-cs' as TeamDeaTab,
       label: 'CRM CS & Leader',
@@ -31,6 +40,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       activeIconColor: 'text-[#127a60]',
     },
   ];
+
 
   return (
     <nav

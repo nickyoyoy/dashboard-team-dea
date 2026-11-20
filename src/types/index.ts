@@ -2,9 +2,25 @@
  * Type definitions for SCENTPLUS Team Dea Dashboard (Customer Happiness & CRM CS)
  */
 
-export type TeamDeaTab = 'crm-cs' | 'customer-happiness';
+export type TeamDeaTab = 'crm-cs' | 'customer-happiness' | 'customer-profiling';
 
 export type DatePreset = 'all' | '30d' | '7d' | 'mtd' | 'prev_month' | 'custom';
+
+// --- CUSTOMER PROFILING (TIKTOK NOCODB) TYPES ---
+export interface CustomerProfileRecord {
+  id: number;
+  nama: string;
+  kontak: string;
+  varianFavorit: string;
+  terakhirBelanja: string;
+  totalBelanjaQty: number;
+  tierSpender: string;
+  kota: string;
+  provinsi: string;
+  statusFollowUp: string;
+  templateChatWa: string;
+}
+
 
 // --- CUSTOMER HAPPINESS (TRI) TYPES ---
 export interface HappinessIndicator {

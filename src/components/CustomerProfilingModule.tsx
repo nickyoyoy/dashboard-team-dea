@@ -1,0 +1,747 @@
+import React, { useState, useMemo } from 'react';
+import { CustomerProfileRecord } from '../types';
+import { formatNumber } from '../utils/formatters';
+import { updateCustomerStatusInNocoDB } from '../services/nocodbService';
+import {
+  Users,
+  Search,
+  RefreshCw,
+  Download,
+  Flame,
+  MessageCircle,
+  ExternalLink,
+  Copy,
+  Check,
+  MapPin,
+  Sparkles,
+  Calendar,
+  ShoppingBag,
+  Award,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+
+interface CustomerProfilingModuleProps {
+  records: CustomerProfileRecord[];
+  totalRows: number;
+  dataSource: 'live' | 'snapshot';
+  syncedAt: string;
+  isSyncing: boolean;
+  onRefresh: () => void;
+  onRecordStatusChange?: (id: number, newStatus: string) => void;
+}
+
+export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = ({
+  records,
+  totalRows,
+  dataSource,
+  syncedAt,
+  isSyncing,
+  onRefresh,
+  onRecordStatusChange,
+}) => {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedVariant, setSelectedVariant] = useState('all');
+  const [selectedTier, setSelectedTier] = useState('all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [selectedProvinsi, setSelectedProvinsi] = useState('all');
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(15);
+  const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+
+  // Extract unique filter options
+  const variantOptions = useMemo(() => {
+    const counts: Record<string, number> = {};
+    records.forEach((r) => {
+      counts[r.varianFavorit] = (counts[r.varianFavorit] || 0) + 1;
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [records]);
+
+  const provinsiOptions = useMemo(() => {
+    const counts: Record<string, number> = {};
+    records.forEach((r) => {
+      if (r.provinsi && r.provinsi !== '-') {
+        counts[r.provinsi] = (counts[r.provinsi] || 0) + 1;
+      }
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [records]);
+
+  // Compute KPI metrics
+  const totalCustomers = records.length;
+  const topSpendersCount = useMemo(
+    () => records.filter((r) => r.totalBelanjaQty >= 3).length,
+    [records]
+  );
+  const readyCallbackCount = useMemo(
+    () => records.filter((r) => r.statusFollowUp === 'Siap Ditawari Promo').length,
+    [records]
+  );
+  const topVariant = variantOptions[0]?.name || 'Dominant (Pro Player)';
+
+  // Filtering
+  const filteredRecords = useMemo(() => {
+    return records.filter((r) => {
+      // Search text (Name, Phone, City)
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase();
+        const matchName = r.nama.toLowerCase().includes(q);
+        const matchPhone = r.kontak.includes(q);
+        const matchCity = r.kota.toLowerCase().includes(q);
+        const matchVariant = r.varianFavorit.toLowerCase().includes(q);
+        if (!matchName && !matchPhone && !matchCity && !matchVariant) return false;
+      }
+
+      // Variant filter
+      if (selectedVariant !== 'all' && r.varianFavorit !== selectedVariant) {
+        return false;
+      }
+
+      // Tier filter
+      if (selectedTier !== 'all') {
+        if (selectedTier === 'top' && r.totalBelanjaQty < 5) return false;
+        if (selectedTier === 'high' && (r.totalBelanjaQty < 3 || r.totalBelanjaQty >= 5)) return false;
+        if (selectedTier === 'repeat' && r.totalBelanjaQty !== 2) return false;
+        if (selectedTier === 'new' && r.totalBelanjaQty !== 1) return false;
+      }
+
+      // Status filter
+      if (selectedStatus !== 'all' && r.statusFollowUp !== selectedStatus) {
+        return false;
+      }
+
+      // Provinsi filter
+      if (selectedProvinsi !== 'all' && r.provinsi !== selectedProvinsi) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [records, searchTerm, selectedVariant, selectedTier, selectedStatus, selectedProvinsi]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
+  const currentPage = Math.min(page, totalPages - 1);
+  const paginatedRecords = useMemo(() => {
+    const start = currentPage * pageSize;
+    return filteredRecords.slice(start, start + pageSize);
+  }, [filteredRecords, currentPage, pageSize]);
+
+  const handleCopyPhone = (phone: string) => {
+    navigator.clipboard.writeText(phone);
+    setCopiedPhone(phone);
+    setTimeout(() => setCopiedPhone(null), 2000);
+  };
+
+  const handleStatusChange = async (id: number, newStatus: string) => {
+    setUpdatingId(id);
+    const ok = await updateCustomerStatusInNocoDB(id, newStatus);
+    if (ok && onRecordStatusChange) {
+      onRecordStatusChange(id, newStatus);
+    }
+    setUpdatingId(null);
+  };
+
+  const handleExportCSV = () => {
+    const headers = [
+      'Nama Customer',
+      'Kontak WhatsApp',
+      'Varian Parfum Favorit',
+      'Terakhir Belanja (Callback)',
+      'Total Belanja (Qty)',
+      'Tier Spender',
+      'Domisili Kota',
+      'Domisili Provinsi',
+      'Status Follow Up CS',
+    ];
+
+    const rows = filteredRecords.map((r) => [
+      `"${r.nama.replace(/"/g, '""')}"`,
+      `"${r.kontak}"`,
+      `"${r.varianFavorit}"`,
+      `"${r.terakhirBelanja}"`,
+      r.totalBelanjaQty,
+      `"${r.tierSpender}"`,
+      `"${r.kota}"`,
+      `"${r.provinsi}"`,
+      `"${r.statusFollowUp}"`,
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `customer_profiling_export_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Helper for variant badge styling
+  const getVariantBadgeStyle = (variant: string) => {
+    const v = variant.toLowerCase();
+    if (v.includes('dominant')) {
+      return 'bg-purple-50 text-purple-700 border-purple-200';
+    }
+    if (v.includes('925')) {
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    }
+    if (v.includes('side effect') || v.includes('h12ny')) {
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    }
+    if (v.includes('warm greatness')) {
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    }
+    if (v.includes('505') || v.includes('place') || v.includes('black')) {
+      return 'bg-slate-100 text-slate-800 border-slate-300';
+    }
+    return 'bg-rose-50 text-rose-700 border-rose-200';
+  };
+
+  const getTierBadge = (qty: number) => {
+    if (qty >= 5) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+          <Award className="w-3 h-3 text-amber-600" /> Top Spender
+        </span>
+      );
+    }
+    if (qty >= 3) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-orange-50 text-orange-700 border border-orange-200">
+          <Flame className="w-3 h-3 text-orange-500" /> High Spender
+        </span>
+      );
+    }
+    if (qty === 2) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
+          <Sparkles className="w-3 h-3 text-blue-500" /> Repeat Buyer
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs text-slate-600 bg-slate-100 border border-slate-200">
+        New Buyer
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header Toolbar */}
+      <div className="bg-white rounded-xl px-4 py-3 border border-slate-200/80 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 text-violet-600 flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
+                Customer Profiling &amp; Promo · TikTok Marketplace
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 text-2xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                  dataSource === 'live'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    dataSource === 'live' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                {dataSource === 'live'
+                  ? 'NocoDB Live Connected (Dokploy)'
+                  : 'NocoDB Local Snapshot'}
+              </span>
+              {syncedAt && (
+                <span className="text-2xs text-slate-400 font-mono">Sync: {syncedAt}</span>
+              )}
+            </div>
+            <p className="text-2xs text-slate-500 mt-0.5 truncate">
+              Profiling 4 data utama CS: Varian Parfum Favorit, Terakhir Belanja (Callback), Total Belanja (Top Spender), dan Domisili.
+            </p>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/90 rounded-lg transition disabled:opacity-50 cursor-pointer"
+            title="Sinkronisasi data terbaru dari NocoDB"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-600' : ''}`} />
+            <span>{isSyncing ? 'Menyinkronkan...' : 'Sync Live'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#127a60] hover:bg-[#0f6852] rounded-lg shadow-sm transition cursor-pointer"
+            title="Download CSV hasil filter"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV ({filteredRecords.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Executive KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Card 1: Total Customer Profiling */}
+        <div className="bg-gradient-to-br from-violet-50/60 via-white to-white rounded-xl p-3.5 border border-violet-100/90 shadow-card flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-violet-100/80 border border-violet-200 text-violet-600 flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500 block">
+              Total Customer Database
+            </span>
+            <div className="text-lg sm:text-xl font-extrabold text-slate-900 font-mono">
+              {formatNumber(totalRows || totalCustomers)}
+              <span className="text-xs font-normal text-slate-500 ml-1">Customer</span>
+            </div>
+            <span className="text-2xs text-violet-600 font-medium">100% Terprofiling</span>
+          </div>
+        </div>
+
+        {/* Card 2: Top Spenders Club */}
+        <div className="bg-gradient-to-br from-amber-50/60 via-white to-white rounded-xl p-3.5 border border-amber-100/90 shadow-card flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-100/80 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+            <Award className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500 block">
+              Top Spenders (3+ Botol)
+            </span>
+            <div className="text-lg sm:text-xl font-extrabold text-amber-600 font-mono">
+              {formatNumber(topSpendersCount)}
+              <span className="text-xs font-normal text-slate-500 ml-1">VIP Buyers</span>
+            </div>
+            <span className="text-2xs text-slate-500">Prioritas Promo Bundling</span>
+          </div>
+        </div>
+
+        {/* Card 3: Top Variant */}
+        <div className="bg-gradient-to-br from-emerald-50/60 via-white to-white rounded-xl p-3.5 border border-emerald-100/90 shadow-card flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-100/80 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+            <ShoppingBag className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500 block">
+              Varian Paling Favorit
+            </span>
+            <div className="text-sm sm:text-base font-extrabold text-slate-900 truncate" title={topVariant}>
+              {topVariant}
+            </div>
+            <span className="text-2xs text-emerald-600 font-medium">Paling Banyak Dibeli Ulang</span>
+          </div>
+        </div>
+
+        {/* Card 4: Siap Callback / Promo */}
+        <div className="bg-gradient-to-br from-blue-50/60 via-white to-white rounded-xl p-3.5 border border-blue-100/90 shadow-card flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-100/80 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+            <MessageCircle className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-slate-500 block">
+              Siap Ditawari Promo
+            </span>
+            <div className="text-lg sm:text-xl font-extrabold text-blue-600 font-mono">
+              {formatNumber(readyCallbackCount)}
+              <span className="text-xs font-normal text-slate-500 ml-1">Kontak WA</span>
+            </div>
+            <span className="text-2xs text-slate-500">1-Click Direct Chat</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter & Search Bar */}
+      <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 shadow-card space-y-3">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          {/* Search Input */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Cari nama customer, nomor WhatsApp (628...), kota domisili..."
+              className="w-full pl-9 pr-3 py-2 text-xs text-slate-800 bg-slate-50 hover:bg-slate-100/80 focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] transition"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-2xs text-slate-400 hover:text-slate-600 px-1.5 py-0.5 rounded bg-slate-200"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {/* Quick Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Filter Varian */}
+            <div className="relative">
+              <select
+                aria-label="Filter Varian Favorit"
+                value={selectedVariant}
+                onChange={(e) => {
+                  setSelectedVariant(e.target.value);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">Semua Varian ({variantOptions.length})</option>
+                {variantOptions.map((v) => (
+                  <option key={v.name} value={v.name}>
+                    {v.name} ({v.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filter Tier Spender */}
+            <div className="relative">
+              <select
+                aria-label="Filter Tier Spender"
+                value={selectedTier}
+                onChange={(e) => {
+                  setSelectedTier(e.target.value);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">Semua Tier Belanja</option>
+                <option value="top">⭐ Top Spender (5+ Botol)</option>
+                <option value="high">🔥 High Spender (3-4 Botol)</option>
+                <option value="repeat">✨ Repeat Buyer (2 Botol)</option>
+                <option value="new">New Buyer (1 Botol)</option>
+              </select>
+            </div>
+
+            {/* Filter Status Follow Up */}
+            <div className="relative">
+              <select
+                aria-label="Filter Status Follow Up"
+                value={selectedStatus}
+                onChange={(e) => {
+                  setSelectedStatus(e.target.value);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">Semua Status CS</option>
+                <option value="Siap Ditawari Promo">Siap Ditawari Promo</option>
+                <option value="Sudah Dihubungi">Sudah Dihubungi</option>
+                <option value="Tertarik / Tanya-Tanya">Tertarik / Tanya-Tanya</option>
+                <option value="Closing Beli">Closing Beli</option>
+                <option value="Tidak Merespon">Tidak Merespon</option>
+              </select>
+            </div>
+
+            {/* Filter Provinsi */}
+            <div className="relative">
+              <select
+                aria-label="Filter Provinsi Domisili"
+                value={selectedProvinsi}
+                onChange={(e) => {
+                  setSelectedProvinsi(e.target.value);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">Semua Provinsi</option>
+                {provinsiOptions.slice(0, 15).map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} ({p.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Filter results info */}
+        <div className="flex items-center justify-between text-2xs text-slate-500 pt-1 border-t border-slate-100">
+          <div>
+            Menampilkan <span className="font-bold text-slate-800">{filteredRecords.length}</span> dari{' '}
+            <span className="font-bold text-slate-800">{records.length}</span> customer terdaftar.
+          </div>
+          {(selectedVariant !== 'all' ||
+            selectedTier !== 'all' ||
+            selectedStatus !== 'all' ||
+            selectedProvinsi !== 'all' ||
+            searchTerm) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setSelectedVariant('all');
+                setSelectedTier('all');
+                setSelectedStatus('all');
+                setSelectedProvinsi('all');
+                setPage(0);
+              }}
+              className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer underline"
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Profiling Table */}
+      <div className="bg-white rounded-xl border border-slate-200/80 shadow-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs text-slate-700 border-collapse">
+            <thead className="bg-slate-50/90 text-2xs uppercase tracking-wider text-slate-500 border-b border-slate-200/80 font-bold">
+              <tr>
+                <th className="py-3 px-3.5 text-center w-12">#</th>
+                <th className="py-3 px-3.5">Customer &amp; Kontak</th>
+                <th className="py-3 px-3.5">Varian Parfum Favorit</th>
+                <th className="py-3 px-3.5">Terakhir Belanja (Callback)</th>
+                <th className="py-3 px-3.5 text-center">Total Belanja (Top Spender)</th>
+                <th className="py-3 px-3.5">Domisili</th>
+                <th className="py-3 px-3.5">Status Follow Up CS</th>
+                <th className="py-3 px-3.5 text-center">Aksi Callback</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {paginatedRecords.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    Tidak ada data customer yang sesuai dengan filter pencarian.
+                  </td>
+                </tr>
+              ) : (
+                paginatedRecords.map((c, index) => {
+                  const globalIndex = currentPage * pageSize + index + 1;
+                  const isCopied = copiedPhone === c.kontak;
+                  const isUpdating = updatingId === c.id;
+
+                  return (
+                    <tr
+                      key={c.id || globalIndex}
+                      className="hover:bg-slate-50/70 transition-colors group"
+                    >
+                      {/* # Number */}
+                      <td className="py-3 px-3.5 text-center font-mono text-2xs text-slate-400">
+                        {globalIndex}
+                      </td>
+
+                      {/* Customer & Kontak */}
+                      <td className="py-3 px-3.5">
+                        <div className="font-bold text-slate-900 group-hover:text-[#127a60] transition truncate max-w-[180px]">
+                          {c.nama}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-2xs font-mono text-slate-500">
+                          <span>{c.kontak || '-'}</span>
+                          {c.kontak && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPhone(c.kontak)}
+                              className="text-slate-400 hover:text-slate-600 transition p-0.5 rounded cursor-pointer"
+                              title="Salin No WhatsApp"
+                            >
+                              {isCopied ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Varian Favorit */}
+                      <td className="py-3 px-3.5">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-2xs font-semibold border ${getVariantBadgeStyle(
+                            c.varianFavorit
+                          )}`}
+                        >
+                          {c.varianFavorit}
+                        </span>
+                      </td>
+
+                      {/* Terakhir Belanja (Callback) */}
+                      <td className="py-3 px-3.5">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{c.terakhirBelanja}</span>
+                        </div>
+                        <span className="text-2xs text-slate-500 mt-0.5 block">
+                          Siap callback promo
+                        </span>
+                      </td>
+
+                      {/* Total Belanja (Top Spender) */}
+                      <td className="py-3 px-3.5 text-center">
+                        <div className="text-sm font-extrabold text-slate-900 font-mono">
+                          {c.totalBelanjaQty}{' '}
+                          <span className="text-2xs font-normal text-slate-500">Botol</span>
+                        </div>
+                        <div className="mt-1">{getTierBadge(c.totalBelanjaQty)}</div>
+                      </td>
+
+                      {/* Domisili */}
+                      <td className="py-3 px-3.5">
+                        <div className="flex items-center gap-1 text-xs font-semibold text-slate-800 truncate max-w-[150px]">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{c.kota || '-'}</span>
+                        </div>
+                        <div className="text-2xs text-slate-400 truncate max-w-[150px]">
+                          {c.provinsi || '-'}
+                        </div>
+                      </td>
+
+                      {/* Status Follow Up CS */}
+                      <td className="py-3 px-3.5">
+                        <div className="relative">
+                          <select
+                            aria-label={`Status Follow Up ${c.nama}`}
+                            disabled={isUpdating}
+                            value={c.statusFollowUp || 'Siap Ditawari Promo'}
+                            onChange={(e) => handleStatusChange(c.id, e.target.value)}
+                            className="text-2xs font-semibold py-1 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+                          >
+                            <option value="Siap Ditawari Promo">⏳ Siap Ditawari</option>
+                            <option value="Sudah Dihubungi">💬 Sudah Dihubungi</option>
+                            <option value="Tertarik / Tanya-Tanya">🔥 Tertarik / Chat</option>
+                            <option value="Closing Beli">🎉 Closing Beli</option>
+                            <option value="Tidak Merespon">❌ Tidak Merespon</option>
+                          </select>
+                          {isUpdating && (
+                            <span className="text-2xs text-slate-400 ml-1">Menyimpan...</span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Aksi Callback (WhatsApp 1-Click) */}
+                      <td className="py-3 px-3.5 text-center">
+                        {c.templateChatWa ? (
+                          <a
+                            href={c.templateChatWa}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-2xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition transform hover:-translate-y-0.5 cursor-pointer"
+                            title="Buka Chat WhatsApp dengan draft penawaran promo varian favorit"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Chat Promo</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                          </a>
+                        ) : (
+                          <span className="text-2xs text-slate-400">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        <div className="bg-slate-50/80 px-4 py-3 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex items-center gap-2">
+            <span>Baris per halaman:</span>
+            <select
+              aria-label="Pilih baris per halaman"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(0);
+              }}
+              className="py-1 px-2 text-xs font-semibold bg-white border border-slate-200 rounded-md cursor-pointer"
+            >
+              <option value={10}>10</option>
+              <option value={15}>15</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
+            <span className="text-slate-400">|</span>
+            <span>
+              Halaman <span className="font-bold">{currentPage + 1}</span> dari{' '}
+              <span className="font-bold">{totalPages}</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={currentPage === 0}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              title="Halaman Sebelumnya"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            {/* Page Buttons */}
+            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+              let pageNum = currentPage;
+              if (totalPages <= 5) {
+                pageNum = i;
+              } else if (currentPage < 3) {
+                pageNum = i;
+              } else if (currentPage > totalPages - 4) {
+                pageNum = totalPages - 5 + i;
+              } else {
+                pageNum = currentPage - 2 + i;
+              }
+
+              return (
+                <button
+                  key={pageNum}
+                  type="button"
+                  onClick={() => setPage(pageNum)}
+                  className={`w-7 h-7 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                    currentPage === pageNum
+                      ? 'bg-[#127a60] text-white shadow-xs'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                  }`}
+                >
+                  {pageNum + 1}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              disabled={currentPage >= totalPages - 1}
+              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+              title="Halaman Selanjutnya"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
