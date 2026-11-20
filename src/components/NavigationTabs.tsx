@@ -7,7 +7,6 @@ interface NavigationTabsProps {
   onTabChange: (tab: TeamDeaTab) => void;
   crmCsCount: number;
   campaignCount: number;
-  customerCount?: number;
 }
 
 export const NavigationTabs: React.FC<NavigationTabsProps> = ({
@@ -15,14 +14,12 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   onTabChange,
   crmCsCount,
   campaignCount,
-  customerCount = 1525,
 }) => {
   const tabs = [
     {
       id: 'customer-profiling' as TeamDeaTab,
       label: 'Customer Profiling (TikTok)',
       icon: Sparkles,
-      badge: `${customerCount >= 1000 ? (customerCount / 1000).toFixed(1) + 'k' : customerCount} Cust`,
       activeIconColor: 'text-violet-600',
     },
     {
@@ -75,15 +72,17 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                   aria-hidden="true"
                 />
                 <span>{tab.label}</span>
-                <span
-                  className={`text-3xs px-1.5 py-0.5 rounded-full font-mono font-bold ${
-                    isActive
-                      ? 'bg-[#127a60] text-white'
-                      : 'bg-slate-200/80 text-slate-600'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
+                {tab.badge && (
+                  <span
+                    className={`text-3xs px-1.5 py-0.5 rounded-full font-mono font-bold ${
+                      isActive
+                        ? 'bg-[#127a60] text-white'
+                        : 'bg-slate-200/80 text-slate-600'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
               </button>
             );
           })}
