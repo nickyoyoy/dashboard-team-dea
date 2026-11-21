@@ -1,6 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { CustomerProfileRecord } from '../types';
 import { formatNumber } from '../utils/formatters';
+import {
+  parseOrderDate,
+  formatMonthKeyLabel,
+  getCallbackRecency,
+  CallbackRecencyBucket,
+} from '../utils/dateHelpers';
 import { updateCustomerStatusInNocoDB } from '../services/nocodbService';
 import {
   Users,
@@ -45,6 +51,8 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [selectedProvinsi, setSelectedProvinsi] = useState('all');
   const [selectedSegment, setSelectedSegment] = useState<'all' | 'omnichannel' | 'tiktok_only'>('all');
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('all');
+  const [selectedRecency, setSelectedRecency] = useState<'all' | CallbackRecencyBucket>('all');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(15);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
@@ -71,6 +79,23 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
     return Object.entries(counts)
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
+  }, [records]);
+
+  const periodOptions = useMemo(() => {
+    const counts: Record<string, number> = {};
+    records.forEach((r) => {
+      const { monthKey } = parseOrderDate(r.terakhirBelanja);
+      if (monthKey) {
+        counts[monthKey] = (counts[monthKey] || 0) + 1;
+      }
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, count]) => ({
+        key,
+        label: formatMonthKeyLabel(key),
+        count,
+      }));
   }, [records]);
 
   // Compute KPI metrics
@@ -129,9 +154,33 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
         return false;
       }
 
+      // Period (Month) & Callback Recency filter
+      if (selectedPeriod !== 'all' || selectedRecency !== 'all') {
+        const parsed = parseOrderDate(r.terakhirBelanja);
+        if (selectedPeriod !== 'all' && parsed.monthKey !== selectedPeriod) {
+          return false;
+        }
+        if (selectedRecency !== 'all') {
+          const recency = getCallbackRecency(parsed.daysAgo);
+          if (recency.bucket !== selectedRecency) {
+            return false;
+          }
+        }
+      }
+
       return true;
     });
-  }, [records, searchTerm, selectedSegment, selectedVariant, selectedTier, selectedStatus, selectedProvinsi]);
+  }, [
+    records,
+    searchTerm,
+    selectedSegment,
+    selectedVariant,
+    selectedTier,
+    selectedStatus,
+    selectedProvinsi,
+    selectedPeriod,
+    selectedRecency,
+  ]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
@@ -458,6 +507,45 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 ))}
               </select>
             </div>
+
+            {/* Filter Periode (Bulan Belanja Terakhir) */}
+            <div className="relative">
+              <select
+                aria-label="Filter Periode Belanja"
+                value={selectedPeriod}
+                onChange={(e) => {
+                  setSelectedPeriod(e.target.value);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">📅 Semua Periode</option>
+                {periodOptions.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label} ({p.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Filter Timing Callback (Recency) */}
+            <div className="relative">
+              <select
+                aria-label="Filter Timing Callback"
+                value={selectedRecency}
+                onChange={(e) => {
+                  setSelectedRecency(e.target.value as 'all' | CallbackRecencyBucket);
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">⏱️ Semua Timing Callback</option>
+                <option value="recent">🟢 Baru Beli (&lt;30 Hari)</option>
+                <option value="ideal">🔵 Ideal Callback (30–90 Hari)</option>
+                <option value="followup">🟡 Follow-Up (90–180 Hari)</option>
+                <option value="winback">🔴 Winback (&gt;180 Hari)</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -471,6 +559,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
             selectedTier !== 'all' ||
             selectedStatus !== 'all' ||
             selectedProvinsi !== 'all' ||
+            selectedSegment !== 'all' ||
+            selectedPeriod !== 'all' ||
+            selectedRecency !== 'all' ||
             searchTerm) && (
             <button
               type="button"
@@ -480,6 +571,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 setSelectedTier('all');
                 setSelectedStatus('all');
                 setSelectedProvinsi('all');
+                setSelectedSegment('all');
+                setSelectedPeriod('all');
+                setSelectedRecency('all');
                 setPage(0);
               }}
               className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer underline"
@@ -581,13 +675,23 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
                       {/* Terakhir Belanja (Callback) */}
                       <td className="py-3 px-3.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{c.terakhirBelanja}</span>
-                        </div>
-                        <span className="text-2xs text-slate-500 mt-0.5 block">
-                          Siap callback promo
-                        </span>
+                        {(() => {
+                          const parsed = parseOrderDate(c.terakhirBelanja);
+                          const recency = getCallbackRecency(parsed.daysAgo);
+                          return (
+                            <>
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                <span>{c.terakhirBelanja}</span>
+                              </div>
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 mt-1 rounded-md text-3xs font-semibold border ${recency.badgeClass}`}
+                              >
+                                {recency.label}
+                              </span>
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* Total Belanja (Top Spender) */}

@@ -101,6 +101,7 @@ export const App: React.FC = () => {
           <OmnichannelOverviewModule
             onNavigateTab={setActiveTab}
             customerProfiles={profileRecords}
+            crmOrders={crmOrders}
           />
         )}
 
