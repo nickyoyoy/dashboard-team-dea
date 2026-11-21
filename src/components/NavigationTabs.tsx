@@ -18,7 +18,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const tabs = [
     {
       id: 'omnichannel' as TeamDeaTab,
-      label: 'Konsolidasi Omnichannel',
+      label: 'Ringkasan Multi-Kanal',
       icon: Globe,
       activeIconColor: 'text-[#127a60]',
     },

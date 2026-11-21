@@ -41,17 +41,23 @@ export const OmnichannelOverviewModule: React.FC<OmnichannelOverviewModuleProps>
       {/* Executive Header Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-[#0d4f3e] rounded-2xl p-5 text-white shadow-card relative overflow-hidden">
         <div className="relative z-10 max-w-4xl">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-2xs font-semibold uppercase tracking-wider mb-2">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Pilar Strategis CTDO · Target 25 Nov 2026</span>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-2xs font-semibold uppercase tracking-wider">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Executive Overview · Target CTDO 25 Nov 2026</span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 border border-white/15 text-2xs font-medium">
+              Siap Integrasi Data Gurita Market
+            </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-            Konsolidasi Omnichannel &amp; Deduplikasi Data
+            Ringkasan Multi-Kanal &amp; Deduplikasi Data
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
-            Perluasan arsitektur analitik dari sebelumnya murni <strong>WA Commerce</strong> mencakup{' '}
-            <strong>E-Commerce Marketplace (TikTok)</strong> dengan standarisasi 5 pilar: Pemisahan
-            Kanal, Definisi Order, Deduplikasi Customer, Revenue, dan Conversion.
+            Ringkasan eksekutif lintas kanal dari <strong>WA Commerce</strong> dan{' '}
+            <strong>E-Commerce Marketplace (TikTok / Gurita Market)</strong> dengan standarisasi 5
+            pilar CTDO: Pemisahan Kanal, Definisi Order, Deduplikasi Customer, Revenue, dan
+            Conversion.
           </p>
         </div>
       </div>
