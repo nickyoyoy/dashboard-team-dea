@@ -2,7 +2,9 @@
  * Type definitions for SCENTPLUS Team Dea Dashboard (Customer Happiness & CRM CS)
  */
 
-export type TeamDeaTab = 'crm-cs' | 'customer-happiness' | 'customer-profiling';
+export type TeamDeaTab = 'omnichannel' | 'customer-profiling' | 'crm-cs' | 'customer-happiness';
+
+export type ChannelFilter = 'all' | 'wacommerce' | 'ecommerce';
 
 export type DatePreset = 'all' | '30d' | '7d' | 'mtd' | 'prev_month' | 'custom';
 
@@ -19,7 +21,13 @@ export interface CustomerProfileRecord {
   provinsi: string;
   statusFollowUp: string;
   templateChatWa: string;
+  // Deduplication & Omnichannel fields
+  isOmnichannel?: boolean;
+  waCommerceOrders?: number;
+  waCommerceSpend?: number;
+  waHandledBy?: string[];
 }
+
 
 
 // --- CUSTOMER HAPPINESS (TRI) TYPES ---

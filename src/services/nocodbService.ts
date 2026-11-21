@@ -1,7 +1,18 @@
 import { CustomerProfileRecord } from '../types';
 import customerSnapshot from '../data/customerProfilingSnapshot.json';
+import crossChannelOverlap from '../data/crossChannelOverlap.json';
 
 const API_PROXY_URL = '/api/nocodb/records';
+
+const overlapMap = crossChannelOverlap as Record<
+  string,
+  {
+    isOmnichannel: boolean;
+    waCommerceOrders: number;
+    waCommerceSpend: number;
+    waHandledBy: string[];
+  }
+>;
 
 interface NocoDBRecordRaw {
   Id: number;
@@ -25,14 +36,23 @@ export interface FetchProfilesResult {
   syncedAt: string;
 }
 
+function normalizePhone(p: string): string {
+  let clean = p.replace(/[^0-9]/g, '');
+  if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+  else if (clean.startsWith('8')) clean = '62' + clean;
+  return clean;
+}
+
 function mapRawToRecord(r: NocoDBRecordRaw, idx: number): CustomerProfileRecord {
   const rawName = r['"Nama Customer"'] || r['Nama Customer'] || `Customer #${r.Id || idx + 1}`;
   const cleanName = rawName.replace(/^"|"$/g, '').trim();
+  const cleanPhone = normalizePhone(String(r['Kontak WhatsApp'] || ''));
+  const overlap = overlapMap[cleanPhone];
 
   return {
     id: r.Id || idx + 1,
     nama: cleanName,
-    kontak: String(r['Kontak WhatsApp'] || '').trim(),
+    kontak: cleanPhone,
     varianFavorit: r['Varian Parfum Favorit'] || 'Scentplus Signature',
     terakhirBelanja: r['Terakhir Belanja (Callback)'] || '-',
     totalBelanjaQty: Number(r['Total Belanja (Qty)']) || 1,
@@ -41,13 +61,17 @@ function mapRawToRecord(r: NocoDBRecordRaw, idx: number): CustomerProfileRecord 
     provinsi: r['Domisili Provinsi'] || '-',
     statusFollowUp: r['Status Follow Up CS'] || 'Siap Ditawari Promo',
     templateChatWa: r['Template Chat Promo WA'] || '',
+    isOmnichannel: overlap ? true : false,
+    waCommerceOrders: overlap ? overlap.waCommerceOrders : 0,
+    waCommerceSpend: overlap ? overlap.waCommerceSpend : 0,
+    waHandledBy: overlap ? overlap.waHandledBy : [],
   };
 }
 
 /**
  * Fetch all customer profiles via Vercel/Vite Serverless API Proxy (/api/nocodb/records).
  * Avoids HTTPS -> HTTP Mixed Content blocks on Vercel and keeps token server-side.
- * Falls back gracefully to bundled snapshot if network is unavailable.
+ * Enriches profiles with Cross-Channel (WA Commerce) deduplication data.
  */
 export async function fetchCustomerProfiles(
   _forceLive = false
@@ -104,7 +128,20 @@ export async function fetchCustomerProfiles(
     console.warn('NocoDB Live fetch error, falling back to local snapshot:', err);
   }
 
-  const fallback = customerSnapshot as CustomerProfileRecord[];
+  const fallback = (customerSnapshot as CustomerProfileRecord[]).map((c, idx) => {
+    const cleanPhone = normalizePhone(c.kontak);
+    const overlap = overlapMap[cleanPhone];
+    return {
+      ...c,
+      id: c.id || idx + 1,
+      kontak: cleanPhone,
+      isOmnichannel: overlap ? true : false,
+      waCommerceOrders: overlap ? overlap.waCommerceOrders : 0,
+      waCommerceSpend: overlap ? overlap.waCommerceSpend : 0,
+      waHandledBy: overlap ? overlap.waHandledBy : [],
+    };
+  });
+
   return {
     records: fallback,
     total: fallback.length,

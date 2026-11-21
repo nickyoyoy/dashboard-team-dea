@@ -1,6 +1,6 @@
 import React from 'react';
 import { TeamDeaTab } from '../types';
-import { HeartHandshake, Users, Sparkles } from 'lucide-react';
+import { HeartHandshake, Users, Sparkles, Globe } from 'lucide-react';
 
 interface NavigationTabsProps {
   activeTab: TeamDeaTab;
@@ -17,21 +17,27 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
 }) => {
   const tabs = [
     {
+      id: 'omnichannel' as TeamDeaTab,
+      label: 'Konsolidasi Omnichannel',
+      icon: Globe,
+      activeIconColor: 'text-[#127a60]',
+    },
+    {
       id: 'customer-profiling' as TeamDeaTab,
-      label: 'Customer Profiling (TikTok)',
+      label: 'E-Commerce (TikTok Profiling)',
       icon: Sparkles,
       activeIconColor: 'text-violet-600',
     },
     {
       id: 'crm-cs' as TeamDeaTab,
-      label: 'CRM CS & Leader',
+      label: 'WA Commerce (CRM CS)',
       icon: Users,
       badge: `${crmCsCount} CS`,
       activeIconColor: 'text-amber-600',
     },
     {
       id: 'customer-happiness' as TeamDeaTab,
-      label: 'Customer Happiness',
+      label: 'Customer Happiness (WA)',
       icon: HeartHandshake,
       badge: `${campaignCount} Camp`,
       activeIconColor: 'text-[#127a60]',

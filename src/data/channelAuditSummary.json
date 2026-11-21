@@ -1,0 +1,124 @@
+{
+  "waCommerce": {
+    "totalOrders": 3945,
+    "paidOrders": 3113,
+    "paidRevenue": 1065506881,
+    "uniqueCustomers": 2703
+  },
+  "tiktok": {
+    "uniqueCustomers": 1525,
+    "totalQty": 1832
+  },
+  "crossChannel": {
+    "overlapCount": 18,
+    "waOnlyCount": 2685,
+    "tiktokOnlyCount": 1507,
+    "overlapSamples": [
+      {
+        "phone": "6282252072121",
+        "waSpend": 156000,
+        "waPaidOrders": 1,
+        "tiktokCust": {
+          "id": 1169,
+          "nama": "Muhammad Hairil Anwar",
+          "kontak": "6282252072121",
+          "varianFavorit": "Dominant (Pro Player)",
+          "terakhirBelanja": "08/04/2025",
+          "totalBelanjaQty": 1,
+          "tierSpender": "New Buyer (1 Botol)",
+          "kota": "PALANGKARAYA",
+          "provinsi": "KALIMANTAN TENGAH",
+          "statusFollowUp": "Siap Ditawari Promo",
+          "templateChatWa": "https://wa.me/6282252072121?text=Halo%20Muhammad%20Hairil%20Anwar!%20Terima%20kasih%20sudah%20setia%20bersama%20Scentplus.%20Kami%20notice%20kakak%20suka%20banget%20varian%20Dominant%20(Pro%20Player).%20Kebetulan%20hari%20ini%20kami%20ada%20promo%20spesial%20eksklusif%20untuk%20repeat%20buyer%20varian%20favorit%20kakak%20loh.%20Mau%20kami%20kirimkan%20vouchernya%3F%20%F0%9F%98%8A"
+        },
+        "handledBy": [
+          "Nur"
+        ]
+      },
+      {
+        "phone": "6285869200612",
+        "waSpend": 209000,
+        "waPaidOrders": 3,
+        "tiktokCust": {
+          "id": 626,
+          "nama": "rafa dwi saputra",
+          "kontak": "6285869200612",
+          "varianFavorit": "Staycation",
+          "terakhirBelanja": "7/4/2026",
+          "totalBelanjaQty": 1,
+          "tierSpender": "New Buyer (1 Botol)",
+          "kota": "JEPARA",
+          "provinsi": "JAWA TENGAH",
+          "statusFollowUp": "Siap Ditawari Promo",
+          "templateChatWa": "https://wa.me/6285869200612?text=Halo%20rafa%20dwi%20saputra!%20Terima%20kasih%20sudah%20setia%20bersama%20Scentplus.%20Kami%20notice%20kakak%20suka%20banget%20varian%20Staycation.%20Kebetulan%20hari%20ini%20kami%20ada%20promo%20spesial%20eksklusif%20untuk%20repeat%20buyer%20varian%20favorit%20kakak%20loh.%20Mau%20kami%20kirimkan%20vouchernya%3F%20%F0%9F%98%8A"
+        },
+        "handledBy": [
+          "Ibel"
+        ]
+      },
+      {
+        "phone": "6285696434966",
+        "waSpend": 429000,
+        "waPaidOrders": 3,
+        "tiktokCust": {
+          "id": 210,
+          "nama": "Vin",
+          "kontak": "6285696434966",
+          "varianFavorit": "Dominant (Pro Player)",
+          "terakhirBelanja": "27/04/2026",
+          "totalBelanjaQty": 2,
+          "tierSpender": "✨ Repeat Buyer (2 Botol)",
+          "kota": "TOMOHON",
+          "provinsi": "SULAWESI UTARA",
+          "statusFollowUp": "Siap Ditawari Promo",
+          "templateChatWa": "https://wa.me/6285696434966?text=Halo%20Vin!%20Terima%20kasih%20sudah%20setia%20bersama%20Scentplus.%20Kami%20notice%20kakak%20suka%20banget%20varian%20Dominant%20(Pro%20Player).%20Kebetulan%20hari%20ini%20kami%20ada%20promo%20spesial%20eksklusif%20untuk%20repeat%20buyer%20varian%20favorit%20kakak%20loh.%20Mau%20kami%20kirimkan%20vouchernya%3F%20%F0%9F%98%8A"
+        },
+        "handledBy": [
+          "Helsi"
+        ]
+      },
+      {
+        "phone": "6289668009961",
+        "waSpend": 233000,
+        "waPaidOrders": 1,
+        "tiktokCust": {
+          "id": 1448,
+          "nama": "Yusuf iskandar",
+          "kontak": "6289668009961",
+          "varianFavorit": "H12NY Side Effect",
+          "terakhirBelanja": "27/04/2026",
+          "totalBelanjaQty": 1,
+          "tierSpender": "New Buyer (1 Botol)",
+          "kota": "SEMARANG",
+          "provinsi": "JAWA TENGAH",
+          "statusFollowUp": "Siap Ditawari Promo",
+          "templateChatWa": "https://wa.me/6289668009961?text=Halo%20Yusuf%20iskandar!%20Terima%20kasih%20sudah%20setia%20bersama%20Scentplus.%20Kami%20notice%20kakak%20suka%20banget%20varian%20H12NY%20Side%20Effect.%20Kebetulan%20hari%20ini%20kami%20ada%20promo%20spesial%20eksklusif%20untuk%20repeat%20buyer%20varian%20favorit%20kakak%20loh.%20Mau%20kami%20kirimkan%20vouchernya%3F%20%F0%9F%98%8A"
+        },
+        "handledBy": [
+          "Helsi"
+        ]
+      },
+      {
+        "phone": "6282247244786",
+        "waSpend": 625000,
+        "waPaidOrders": 4,
+        "tiktokCust": {
+          "id": 766,
+          "nama": "Assyadzilli",
+          "kontak": "6282247244786",
+          "varianFavorit": "Elite",
+          "terakhirBelanja": "11/04/2026",
+          "totalBelanjaQty": 1,
+          "tierSpender": "New Buyer (1 Botol)",
+          "kota": "LUMAJANG",
+          "provinsi": "JAWA TIMUR",
+          "statusFollowUp": "Siap Ditawari Promo",
+          "templateChatWa": "https://wa.me/6282247244786?text=Halo%20Assyadzilli!%20Terima%20kasih%20sudah%20setia%20bersama%20Scentplus.%20Kami%20notice%20kakak%20suka%20banget%20varian%20Elite.%20Kebetulan%20hari%20ini%20kami%20ada%20promo%20spesial%20eksklusif%20untuk%20repeat%20buyer%20varian%20favorit%20kakak%20loh.%20Mau%20kami%20kirimkan%20vouchernya%3F%20%F0%9F%98%8A"
+        },
+        "handledBy": [
+          "Ibel"
+        ]
+      }
+    ]
+  }
+}

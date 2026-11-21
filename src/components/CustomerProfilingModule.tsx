@@ -44,6 +44,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const [selectedTier, setSelectedTier] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [selectedProvinsi, setSelectedProvinsi] = useState('all');
+  const [selectedSegment, setSelectedSegment] = useState<'all' | 'omnichannel' | 'tiktok_only'>('all');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(15);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
@@ -82,6 +83,10 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
     () => records.filter((r) => r.statusFollowUp === 'Siap Ditawari Promo').length,
     [records]
   );
+  const omnichannelCount = useMemo(
+    () => records.filter((r) => r.isOmnichannel).length,
+    [records]
+  );
   const topVariant = variantOptions[0]?.name || 'Dominant (Pro Player)';
 
   // Filtering
@@ -96,6 +101,10 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
         const matchVariant = r.varianFavorit.toLowerCase().includes(q);
         if (!matchName && !matchPhone && !matchCity && !matchVariant) return false;
       }
+
+      // Segment filter (Omnichannel vs TikTok Only)
+      if (selectedSegment === 'omnichannel' && !r.isOmnichannel) return false;
+      if (selectedSegment === 'tiktok_only' && r.isOmnichannel) return false;
 
       // Variant filter
       if (selectedVariant !== 'all' && r.varianFavorit !== selectedVariant) {
@@ -122,7 +131,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
       return true;
     });
-  }, [records, searchTerm, selectedVariant, selectedTier, selectedStatus, selectedProvinsi]);
+  }, [records, searchTerm, selectedSegment, selectedVariant, selectedTier, selectedStatus, selectedProvinsi]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
@@ -354,6 +363,23 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
           {/* Quick Filters */}
           <div className="flex flex-wrap items-center gap-2">
+            {/* Filter Segment (Omnichannel / TikTok Only) */}
+            <div className="relative">
+              <select
+                aria-label="Filter Segment Kanal"
+                value={selectedSegment}
+                onChange={(e) => {
+                  setSelectedSegment(e.target.value as 'all' | 'omnichannel' | 'tiktok_only');
+                  setPage(0);
+                }}
+                className="py-1.5 px-3 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+              >
+                <option value="all">Semua Segment ({records.length})</option>
+                <option value="omnichannel">⭐ Omnichannel Buyer ({omnichannelCount})</option>
+                <option value="tiktok_only">🎯 TikTok Only ({records.length - omnichannelCount})</option>
+              </select>
+            </div>
+
             {/* Filter Varian */}
             <div className="relative">
               <select
@@ -505,9 +531,24 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
                       {/* Customer & Kontak */}
                       <td className="py-3 px-3.5">
-                        <div className="font-bold text-slate-900 group-hover:text-[#127a60] transition truncate max-w-[180px]">
-                          {c.nama}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900 group-hover:text-[#127a60] transition truncate max-w-[170px]">
+                            {c.nama}
+                          </span>
+                          {c.isOmnichannel && (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-2xs cursor-help"
+                              title={`Omnichannel Customer: Beli di TikTok & ${c.waCommerceOrders}x order di WA Commerce (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}) Total: Rp ${(c.waCommerceSpend || 0).toLocaleString('id-ID')}`}
+                            >
+                              ⭐ Omnichannel
+                            </span>
+                          )}
                         </div>
+                        {c.isOmnichannel && (
+                          <div className="text-3xs text-amber-700 font-semibold mt-0.5">
+                            Repeat di WA: Rp {((c.waCommerceSpend || 0) / 1000).toFixed(0)}k ({c.waCommerceOrders}x · CS {c.waHandledBy?.join(', ')})
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-0.5 text-2xs font-mono text-slate-500">
                           <span>{c.kontak || '-'}</span>
                           {c.kontak && (
