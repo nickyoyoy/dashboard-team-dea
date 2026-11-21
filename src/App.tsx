@@ -63,7 +63,7 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    loadCrmData(false);
+    loadCrmData(true);
     loadProfileData(true);
   }, []);
 
@@ -127,7 +127,14 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'customer-happiness' && (
-          <CustomerHappinessModule summary={mockCustomerHappinessSummary} />
+          <CustomerHappinessModule
+            summary={mockCustomerHappinessSummary}
+            orders={crmOrders}
+            dataSource={crmSource}
+            syncedAt={crmSyncedAt}
+            isSyncing={isCrmSyncing}
+            onRefreshLive={() => loadCrmData(true)}
+          />
         )}
       </main>
     </div>

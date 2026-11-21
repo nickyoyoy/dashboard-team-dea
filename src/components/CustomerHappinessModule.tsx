@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { CustomerHappinessSummary, DatePreset } from '../types';
+import { WacommerceOrderRecord } from '../services/crmDataSource';
+import { computeHappinessFromOrders } from '../services/happinessDataSource';
 import {
   HAPPINESS_CAMPAIGN_ROWS,
   HAPPINESS_10_INDICATORS,
@@ -28,17 +30,29 @@ import {
   ShoppingBag,
   CheckCircle2,
   Clock,
+  RefreshCw,
 } from 'lucide-react';
 
 interface CustomerHappinessModuleProps {
   summary?: CustomerHappinessSummary;
+  orders?: WacommerceOrderRecord[];
+  dataSource?: 'live' | 'snapshot';
+  syncedAt?: string;
+  isSyncing?: boolean;
+  onRefreshLive?: () => void;
 }
 
 const PAGE_SIZE = 7;
 
 type ViewMode = 'overview' | 'daily' | 'aftersales' | 'rubric';
 
-export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = () => {
+export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = ({
+  orders = [],
+  dataSource = 'snapshot',
+  syncedAt = '',
+  isSyncing = false,
+  onRefreshLive,
+}) => {
   const [activeView, setActiveView] = useState<ViewMode>('overview');
   const [selectedSubChannel, setSelectedSubChannel] = useState<'all' | HappinessSubChannel>('all');
   const [page, setPage] = useState<number>(0);
@@ -46,10 +60,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const [dailyMetric, setDailyMetric] = useState<'revenue' | 'chats' | 'leads' | 'aov'>('revenue');
   const [aftersalesFilter, setAftersalesFilter] = useState<'all' | 'akan_dikirim' | 'sedang_dikirim' | 'sudah_diterima'>('all');
 
-  // Date Range Filter State (Default to October 2026 baseline for Tri)
-  const [datePreset, setDatePreset] = useState<DatePreset>('prev_month');
-  const [startDate, setStartDate] = useState<string>('2026-10-01');
-  const [endDate, setEndDate] = useState<string>('2026-10-31');
+  // Date Range Filter State (Default to October 2026 baseline or live November MTD)
+  const [datePreset, setDatePreset] = useState<DatePreset>('mtd');
+  const [startDate, setStartDate] = useState<string>('2026-11-01');
+  const [endDate, setEndDate] = useState<string>('2026-11-30');
 
   const handleApplyDateRange = (start?: string, end?: string, preset?: DatePreset) => {
     if (preset) setDatePreset(preset);
@@ -59,7 +73,20 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
     setSelectedCampaignId(null);
   };
 
-  // Helper to check if a campaign schedule overlaps with the selected date range
+  // Compute live datasets directly from WACommerce API orders
+  const liveDataset = useMemo(() => {
+    return computeHappinessFromOrders(orders, startDate, endDate);
+  }, [orders, startDate, endDate]);
+
+  const isLiveConnected = dataSource === 'live' && liveDataset.isLiveAttributed;
+
+  const availableDates = useMemo(() => {
+    return isLiveConnected && liveDataset.availableDates.length > 0
+      ? liveDataset.availableDates
+      : HAPPINESS_AVAILABLE_DATES;
+  }, [isLiveConnected, liveDataset.availableDates]);
+
+  // Helper to check if a campaign schedule overlaps with the selected date range (fallback mode)
   const isCampaignInPeriod = (schedule: string, sDate?: string, eDate?: string) => {
     if (!sDate || !eDate) return true;
     if (!schedule) return true; // Evergreen / ongoing campaign
@@ -72,8 +99,11 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
   // Campaigns active in the selected date range
   const periodCampaigns = useMemo(() => {
+    if (isLiveConnected) {
+      return liveDataset.campaigns;
+    }
     return HAPPINESS_CAMPAIGN_ROWS.filter((r) => isCampaignInPeriod(r.schedule, startDate, endDate));
-  }, [startDate, endDate]);
+  }, [isLiveConnected, liveDataset.campaigns, startDate, endDate]);
 
   // Filtered rows for the campaign table (by sub-channel and period)
   const filteredRows = useMemo(() => {
@@ -85,12 +115,20 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
   // Filtered daily traffic for the selected date range
   const filteredDailyTraffic = useMemo(() => {
+    if (isLiveConnected) {
+      return liveDataset.dailyTraffic;
+    }
     return HAPPINESS_DAILY_TRAFFIC.filter((d) => {
       if (startDate && d.date < startDate) return false;
       if (endDate && d.date > endDate) return false;
       return true;
     });
-  }, [startDate, endDate]);
+  }, [isLiveConnected, liveDataset.dailyTraffic, startDate, endDate]);
+
+  // Active After-Sales summary (Live WACommerce vs fallback snapshot)
+  const aftersalesData = useMemo(() => {
+    return isLiveConnected ? liveDataset.aftersales : HAPPINESS_AFTERSALES_DATA;
+  }, [isLiveConnected, liveDataset.aftersales]);
 
   // Pagination calculations
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
@@ -188,9 +226,9 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
   // Filtered aftersales tickets
   const filteredTickets = useMemo(() => {
-    if (aftersalesFilter === 'all') return HAPPINESS_AFTERSALES_DATA.tickets;
-    return HAPPINESS_AFTERSALES_DATA.tickets.filter((t) => t.packageStatus === aftersalesFilter);
-  }, [aftersalesFilter]);
+    if (aftersalesFilter === 'all') return aftersalesData.tickets;
+    return aftersalesData.tickets.filter((t) => t.packageStatus === aftersalesFilter);
+  }, [aftersalesFilter, aftersalesData.tickets]);
 
   // Max value calculation for Daily Chart scaling based on filtered days
   const dailyMaxVal = useMemo(() => {
@@ -236,10 +274,24 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
               <span className="text-2xs font-bold tracking-widest text-[#127a60] uppercase">
                 CUSTOMER HAPPINESS &amp; RETENTION
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-3xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                Operasional Aktif
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-3xs font-semibold border ${
+                  isLiveConnected
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isLiveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                {isLiveConnected ? 'WACommerce API Live' : 'Snapshot Baseline'}
               </span>
+              {syncedAt && (
+                <span className="text-3xs text-slate-400 font-mono">Sync: {syncedAt}</span>
+              )}
             </div>
             <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight mt-0.5">
               Customer Happiness &amp; Retention · Tri
@@ -249,14 +301,32 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             </p>
           </div>
 
-          {/* Date Range Picker (Mirrors Dashboard KPI Ads) */}
+          {/* Date Range Picker & Sync Live */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onRefreshLive && (
+              <button
+                type="button"
+                onClick={onRefreshLive}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/90 rounded-lg transition disabled:opacity-50 cursor-pointer"
+                title="Sinkronisasi data terbaru dari WACommerce API"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-600' : ''}`} />
+                <span>{isSyncing ? 'Menyinkronkan...' : 'Sync Live'}</span>
+              </button>
+            )}
             <DateRangePicker
               startDate={startDate}
               endDate={endDate}
               datePreset={datePreset}
-              availableDates={HAPPINESS_AVAILABLE_DATES}
-              activeDateRangeText={datePreset === 'prev_month' ? 'Oktober 2026' : undefined}
+              availableDates={availableDates}
+              activeDateRangeText={
+                datePreset === 'mtd'
+                  ? 'November 2026 (MTD)'
+                  : datePreset === 'prev_month'
+                  ? 'Oktober 2026'
+                  : undefined
+              }
               onApply={handleApplyDateRange}
             />
           </div>
@@ -823,10 +893,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 onChange={(e) => setAftersalesFilter(e.target.value as any)}
                 className="py-1 px-2.5 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60]"
               >
-                <option value="all">Semua Status ({HAPPINESS_AFTERSALES_DATA.totalTickets})</option>
-                <option value="akan_dikirim">Akan Dikirim ({HAPPINESS_AFTERSALES_DATA.akanDikirimCount})</option>
-                <option value="sedang_dikirim">Sedang Dikirim ({HAPPINESS_AFTERSALES_DATA.sedangDikirimCount})</option>
-                <option value="sudah_diterima">Sudah Diterima ({HAPPINESS_AFTERSALES_DATA.sudahDiterimaCount})</option>
+                <option value="all">Semua Status ({aftersalesData.totalTickets})</option>
+                <option value="akan_dikirim">Akan Dikirim ({aftersalesData.akanDikirimCount})</option>
+                <option value="sedang_dikirim">Sedang Dikirim ({aftersalesData.sedangDikirimCount})</option>
+                <option value="sudah_diterima">Sudah Diterima ({aftersalesData.sudahDiterimaCount})</option>
               </select>
             </div>
           </div>
@@ -836,7 +906,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             <div className="bg-purple-50/60 rounded-xl p-3.5 border border-purple-100">
               <span className="text-2xs text-purple-800 font-semibold block">Total Paket Dimaintain</span>
               <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-                {HAPPINESS_AFTERSALES_DATA.totalTickets} Paket
+                {aftersalesData.totalTickets} Paket
               </div>
               <p className="text-3xs text-slate-600 mt-0.5">Pesanan aktif di sistem WACommerce</p>
             </div>
@@ -844,27 +914,32 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             <div className="bg-blue-50/60 rounded-xl p-3.5 border border-blue-100">
               <span className="text-2xs text-blue-800 font-semibold block">Ditawari Promo Baru</span>
               <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-                {HAPPINESS_AFTERSALES_DATA.offeredPromoCount} Cust
+                {aftersalesData.offeredPromoCount} Cust
               </div>
-              <p className="text-3xs text-slate-600 mt-0.5">84,9% tingkat follow-up penawaran</p>
+              <p className="text-3xs text-slate-600 mt-0.5">
+                {aftersalesData.totalTickets > 0
+                  ? `${((aftersalesData.offeredPromoCount / aftersalesData.totalTickets) * 100).toFixed(1)}%`
+                  : '0%'}{' '}
+                tingkat follow-up penawaran
+              </p>
             </div>
 
             <div className="bg-emerald-50/60 rounded-xl p-3.5 border border-emerald-100">
               <span className="text-2xs text-emerald-800 font-semibold block">Closing Repeat Won (Upsell)</span>
               <div className="text-lg font-bold text-emerald-800 mt-0.5 tabular-nums">
-                {HAPPINESS_AFTERSALES_DATA.upsellClosingCount} Closing
+                {aftersalesData.upsellClosingCount} Closing
               </div>
               <p className="text-3xs text-emerald-700 mt-0.5">
-                Konversi: <strong className="font-semibold">{formatPercent(HAPPINESS_AFTERSALES_DATA.upsellConversionPct / 100, 1)}</strong>
+                Konversi: <strong className="font-semibold">{formatPercent(aftersalesData.upsellConversionPct / 100, 1)}</strong>
               </p>
             </div>
 
             <div className="bg-amber-50/60 rounded-xl p-3.5 border border-amber-100">
               <span className="text-2xs text-amber-800 font-semibold block">Omzet Hasil Upsell</span>
               <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
-                {formatCurrencyIDR(HAPPINESS_AFTERSALES_DATA.totalUpsellRevenue)}
+                {formatCurrencyIDR(aftersalesData.totalUpsellRevenue)}
               </div>
-              <p className="text-3xs text-slate-600 mt-0.5">AOV Repeat: {formatCurrencyIDR(HAPPINESS_AFTERSALES_DATA.upsellAov)}</p>
+              <p className="text-3xs text-slate-600 mt-0.5">AOV Repeat: {formatCurrencyIDR(aftersalesData.upsellAov)}</p>
             </div>
           </div>
 
@@ -959,24 +1034,42 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   <td className="py-3 px-3 text-right font-medium tabular-nums">30%</td>
                   <td className="py-3 px-3 tabular-nums">{formatCurrencyIDR(53275260)}</td>
                   <td className="py-3 px-3 tabular-nums">{formatCurrencyIDR(53275260)}</td>
-                  <td className="py-3 px-3 text-right text-slate-400 font-mono">—</td>
-                  <td className="py-3 px-4 text-right text-slate-400 font-mono">—</td>
+                  <td className="py-3 px-3 text-right font-bold text-[#127a60] tabular-nums">
+                    {isLiveConnected ? formatCurrencyIDR(liveDataset.novemberActuals.revenue) : '—'}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono font-semibold text-slate-700">
+                    {isLiveConnected
+                      ? `${Math.min(100, Math.round((liveDataset.novemberActuals.revenue / 53275260) * 100))}%`
+                      : '—'}
+                  </td>
                 </tr>
                 <tr className="hover:bg-slate-50/60 transition">
                   <td className="py-3 px-4 font-bold text-slate-900">Traffic Acquisition</td>
                   <td className="py-3 px-3 text-right font-medium tabular-nums">20%</td>
                   <td className="py-3 px-3">448 chats*</td>
                   <td className="py-3 px-3">448 unique chats valid</td>
-                  <td className="py-3 px-3 text-right text-slate-400 font-mono">—</td>
-                  <td className="py-3 px-4 text-right text-slate-400 font-mono">—</td>
+                  <td className="py-3 px-3 text-right font-bold text-[#127a60] tabular-nums">
+                    {isLiveConnected ? `${liveDataset.novemberActuals.chats} order/chat` : '—'}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono font-semibold text-slate-700">
+                    {isLiveConnected
+                      ? `${Math.min(100, Math.round((liveDataset.novemberActuals.chats / 448) * 100))}%`
+                      : '—'}
+                  </td>
                 </tr>
                 <tr className="hover:bg-slate-50/60 transition">
                   <td className="py-3 px-4 font-bold text-slate-900">Total Campaign</td>
                   <td className="py-3 px-3 text-right font-medium tabular-nums">20%</td>
                   <td className="py-3 px-3">28 entri*</td>
                   <td className="py-3 px-3">28 campaign valid</td>
-                  <td className="py-3 px-3 text-right text-slate-400 font-mono">—</td>
-                  <td className="py-3 px-4 text-right text-slate-400 font-mono">—</td>
+                  <td className="py-3 px-3 text-right font-bold text-[#127a60] tabular-nums">
+                    {isLiveConnected ? `${liveDataset.novemberActuals.campaignsCount} campaign` : '—'}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono font-semibold text-slate-700">
+                    {isLiveConnected
+                      ? `${Math.min(100, Math.round((liveDataset.novemberActuals.campaignsCount / 28) * 100))}%`
+                      : '—'}
+                  </td>
                 </tr>
                 <tr className="hover:bg-slate-50/60 transition">
                   <td className="py-3 px-4 font-bold text-slate-900">Paid Promote</td>
@@ -1049,11 +1142,21 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
               className="py-1.5 px-3 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
             >
               <option value="all">Semua Sub-Channel ({periodCampaigns.length})</option>
-              <option value="ScentplusClub">ScentplusClub / SC (12)</option>
-              <option value="Instagram">Instagram (10)</option>
-              <option value="Threads">Threads (4)</option>
-              <option value="TikTok">TikTok (2)</option>
-              <option value="StoryWA">Story WA (2)</option>
+              <option value="ScentplusClub">
+                ScentplusClub / SC ({periodCampaigns.filter((r) => r.subChannel === 'ScentplusClub').length})
+              </option>
+              <option value="Instagram">
+                Instagram ({periodCampaigns.filter((r) => r.subChannel === 'Instagram').length})
+              </option>
+              <option value="Threads">
+                Threads ({periodCampaigns.filter((r) => r.subChannel === 'Threads').length})
+              </option>
+              <option value="TikTok">
+                TikTok ({periodCampaigns.filter((r) => r.subChannel === 'TikTok').length})
+              </option>
+              <option value="StoryWA">
+                Story WA ({periodCampaigns.filter((r) => r.subChannel === 'StoryWA').length})
+              </option>
             </select>
           </div>
         </div>

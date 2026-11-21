@@ -9,11 +9,18 @@ import staticOrdersSnapshot from '../data/wacommerceOrdersSnapshot.json';
 export interface WacommerceOrderRecord {
   id: string;
   createdAt: string;
+  updatedAt?: string;
   handledByName: string;
+  customerName?: string;
   totalPayment: number;
   shipping: number;
   paymentStatus: string;
   phone?: string;
+  campaignName?: string;
+  sourceChannel?: string;
+  courier?: string;
+  trackingNumber?: string;
+  orderStatus?: string;
 }
 
 export interface CrmFetchResult {
@@ -63,10 +70,15 @@ export async function fetchWacommerceOrders(
         const cleaned: WacommerceOrderRecord[] = rawList.map((o: any) => ({
           id: o.id,
           createdAt: o.createdAt,
+          updatedAt: o.updatedAt || o.createdAt,
           handledByName:
             typeof o.handledBy === 'object' && o.handledBy !== null
               ? o.handledBy.name || 'Unknown'
               : String(o.handledBy || 'Unknown'),
+          customerName:
+            typeof o.customer === 'object' && o.customer !== null
+              ? o.customer.name || o.shipping?.fullName || 'Customer'
+              : o.shipping?.fullName || 'Customer',
           totalPayment: Number(o.summary?.totalPayment || 0),
           shipping: Number(o.summary?.shipping || 0),
           paymentStatus:
@@ -77,6 +89,21 @@ export async function fetchWacommerceOrders(
             typeof o.customer === 'object' && o.customer !== null
               ? o.customer.phone || o.waId
               : o.waId,
+          campaignName:
+            typeof o.attribution === 'object' && o.attribution !== null
+              ? o.attribution.campaignName || o.attribution.sourceLabel || ''
+              : '',
+          sourceChannel:
+            typeof o.attribution === 'object' && o.attribution !== null
+              ? o.attribution.sourceChannel || o.attribution.source || ''
+              : '',
+          courier:
+            typeof o.shipping === 'object' && o.shipping !== null
+              ? o.shipping.courier || o.shipping.provider || ''
+              : '',
+          trackingNumber:
+            o.shipment?.trackingNumber || o.shipping?.trackingNumber || '',
+          orderStatus: String(o.status || ''),
         }));
         return {
           orders: cleaned,
