@@ -449,9 +449,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 className="py-1.5 px-3 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
               >
                 <option value="all">Semua Segment ({records.length})</option>
-                <option value="omnichannel_paid">⭐ Omnichannel Paid ({omnichannelPaidCount})</option>
-                <option value="omnichannel_unpaid">💬 Leads WA (Belum Closing) ({omnichannelUnpaidCount})</option>
-                <option value="tiktok_only">🎯 TikTok Only ({records.length - omnichannelCount})</option>
+                <option value="omnichannel_paid">Omnichannel Paid ({omnichannelPaidCount})</option>
+                <option value="omnichannel_unpaid">Leads WA (Belum Closing) ({omnichannelUnpaidCount})</option>
+                <option value="tiktok_only">TikTok Only ({records.length - omnichannelCount})</option>
               </select>
             </div>
 
@@ -487,9 +487,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
               >
                 <option value="all">Semua Tier Belanja</option>
-                <option value="top">⭐ Top Spender (5+ Botol)</option>
-                <option value="high">🔥 High Spender (3-4 Botol)</option>
-                <option value="repeat">✨ Repeat Buyer (2 Botol)</option>
+                <option value="top">Top Spender (5+ Botol)</option>
+                <option value="high">High Spender (3-4 Botol)</option>
+                <option value="repeat">Repeat Buyer (2 Botol)</option>
                 <option value="new">New Buyer (1 Botol)</option>
               </select>
             </div>
@@ -545,7 +545,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 }}
                 className="py-1.5 px-3 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
               >
-                <option value="all">📅 Semua Periode</option>
+                <option value="all">Semua Periode</option>
                 {periodOptions.map((p) => (
                   <option key={p.key} value={p.key}>
                     {p.label} ({p.count})
@@ -565,11 +565,11 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 }}
                 className="py-1.5 px-3 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
               >
-                <option value="all">⏱️ Semua Timing Callback</option>
-                <option value="recent">🟢 Baru Beli (&lt;30 Hari)</option>
-                <option value="ideal">🔵 Ideal Callback (30–90 Hari)</option>
-                <option value="followup">🟡 Follow-Up (90–180 Hari)</option>
-                <option value="winback">🔴 Winback (&gt;180 Hari)</option>
+                <option value="all">Semua Timing Callback</option>
+                <option value="recent">Baru Beli (&lt;30 Hari)</option>
+                <option value="ideal">Ideal Callback (30–90 Hari)</option>
+                <option value="followup">Follow-Up (90–180 Hari)</option>
+                <option value="winback">Winback (&gt;180 Hari)</option>
               </select>
             </div>
           </div>
@@ -661,14 +661,14 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-2xs cursor-help"
                                 title={`Omnichannel Paid: Beli di TikTok & ${c.waCommerceOrders}x order PAID di WA Commerce (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}) Total: Rp ${(c.waCommerceSpend || 0).toLocaleString('id-ID')}`}
                               >
-                                ⭐ Omnichannel Paid
+                                Omnichannel Paid
                               </span>
                             ) : (
                               <span
                                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-bold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs cursor-help"
                                 title={`Leads WA (Belum Closing): Customer ini pernah tercatat di WA Commerce tapi status pesanan UNPAID (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}), lalu belanja di TikTok.`}
                               >
-                                💬 Leads WA
+                                Leads WA
                               </span>
                             )
                           )}
@@ -768,11 +768,11 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                             onChange={(e) => handleStatusChange(c.id, e.target.value)}
                             className="text-2xs font-semibold py-1 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
                           >
-                            <option value="Siap Ditawari Promo">⏳ Siap Ditawari</option>
-                            <option value="Sudah Dihubungi">💬 Sudah Dihubungi</option>
-                            <option value="Tertarik / Tanya-Tanya">🔥 Tertarik / Chat</option>
-                            <option value="Closing Beli">🎉 Closing Beli</option>
-                            <option value="Tidak Merespon">❌ Tidak Merespon</option>
+                            <option value="Siap Ditawari Promo">Siap Ditawari Promo</option>
+                            <option value="Sudah Dihubungi">Sudah Dihubungi</option>
+                            <option value="Tertarik / Tanya-Tanya">Tertarik / Chat</option>
+                            <option value="Closing Beli">Closing Beli</option>
+                            <option value="Tidak Merespon">Tidak Merespon</option>
                           </select>
                           {isUpdating && (
                             <span className="text-2xs text-slate-400 ml-1">Menyimpan...</span>

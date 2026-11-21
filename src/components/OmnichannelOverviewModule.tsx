@@ -389,7 +389,7 @@ export const OmnichannelOverviewModule: React.FC<OmnichannelOverviewModuleProps>
           <div>
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
               <span>
-                ⭐ Daftar {metrics.crossChannelRows.length} Customer Cross-Channel (Overlap Lintas Kanal)
+                Daftar {metrics.crossChannelRows.length} Customer Cross-Channel (Overlap Lintas Kanal)
               </span>
               <span className="text-3xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-300">
                 15 Paid · 3 Leads WA (Belum Closing)
