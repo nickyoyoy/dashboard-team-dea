@@ -424,10 +424,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
           </div>
         </div>
 
-        {/* Stat 3: Chats & Traffic */}
+        {/* Stat 3: Order Masuk */}
         <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Incoming Chats</span>
+            <span className="text-2xs font-semibold text-slate-500 truncate">Order Masuk</span>
             <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <MessagesSquare className="w-3.5 h-3.5" />
             </div>
@@ -436,15 +436,15 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             {formatNumber(grandTotals.chats)}
           </div>
           <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
-            <span>Traffic:</span>
-            <span className="font-semibold text-slate-700">Deduplikasi Valid</span>
+            <span>Status:</span>
+            <span className="font-semibold text-slate-700">Paid + Unpaid WA</span>
           </div>
         </div>
 
-        {/* Stat 4: Leads & Paid */}
+        {/* Stat 4: Unpaid & Paid Won */}
         <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Leads &amp; Paid Won</span>
+            <span className="text-2xs font-semibold text-slate-500 truncate">Unpaid / Paid Won</span>
             <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <UserCheck className="w-3.5 h-3.5" />
             </div>
@@ -453,8 +453,8 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             {formatNumber(grandTotals.leads)} <span className="text-xs font-normal text-slate-400">/ {grandTotals.paid}</span>
           </div>
           <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
-            <span>Konversi:</span>
-            <span className="font-semibold text-emerald-800">{formatPercent(grandTotals.paid / grandTotals.chats, 1)} CVR</span>
+            <span>Closing Rate:</span>
+            <span className="font-semibold text-emerald-800">{formatPercent(grandTotals.chats > 0 ? grandTotals.paid / grandTotals.chats : 0, 1)}</span>
           </div>
         </div>
 
@@ -467,11 +467,11 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             </div>
           </div>
           <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
-            {formatCurrencyIDR(HAPPINESS_AFTERSALES_DATA.totalUpsellRevenue)}
+            {formatCurrencyIDR(aftersalesData.totalUpsellRevenue)}
           </div>
           <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
             <span>Closing WA:</span>
-            <span className="font-semibold text-emerald-800">{HAPPINESS_AFTERSALES_DATA.upsellClosingCount} Won ({formatPercent(HAPPINESS_AFTERSALES_DATA.upsellConversionPct / 100, 1)})</span>
+            <span className="font-semibold text-emerald-800">{aftersalesData.upsellClosingCount} Won ({formatPercent(aftersalesData.upsellConversionPct / 100, 1)})</span>
           </div>
         </div>
       </div>
@@ -599,7 +599,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                       <strong className="text-slate-900 font-semibold tabular-nums">{formatCurrencyIDR(src.aov)}</strong>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>Chats / Leads:</span>
+                      <span>Order Masuk / Unpaid:</span>
                       <span className="tabular-nums">{src.chats} / {src.leads}</span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -689,7 +689,13 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
                     <span className="text-slate-600">Actual November</span>
-                    <strong className="text-slate-400 font-mono font-bold">— (Dalam Proses)</strong>
+                    {isLiveConnected ? (
+                      <strong className="text-[#127a60] font-bold tabular-nums">
+                        {formatCurrencyIDR(liveDataset.novemberActuals.revenue)} (Live MTD)
+                      </strong>
+                    ) : (
+                      <strong className="text-slate-400 font-mono font-bold">— (Dalam Proses)</strong>
+                    )}
                   </div>
                 </div>
 
@@ -716,7 +722,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 Traffic Day by Day ({formatDateWIB(startDate)} – {formatDateWIB(endDate)})
               </h2>
               <p className="text-2xs text-slate-500 mt-0.5">
-                Dinamika harian penjualan, perolehan leads, dan volume incoming chat ({filteredDailyTraffic.length} hari aktif).
+                Dinamika harian penjualan, order masuk, dan status unpaid ({filteredDailyTraffic.length} hari aktif).
               </p>
             </div>
 
@@ -738,7 +744,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   dailyMetric === 'chats' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Chats
+                Order Masuk
               </button>
               <button
                 type="button"
@@ -747,7 +753,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   dailyMetric === 'leads' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Leads
+                Unpaid
               </button>
               <button
                 type="button"
@@ -792,7 +798,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                           <div className="font-bold text-amber-300 mb-0.5">{d.date}</div>
                           {d.highlight && <div className="text-emerald-300 font-semibold mb-1">{d.highlight}</div>}
                           <div>Omzet: <strong className="tabular-nums">{formatCurrencyIDR(d.revenue)}</strong></div>
-                          <div>Chats: <strong className="tabular-nums">{d.chats}</strong> · Leads: <strong className="tabular-nums">{d.leads}</strong></div>
+                          <div>Order Masuk: <strong className="tabular-nums">{d.chats}</strong> · Unpaid: <strong className="tabular-nums">{d.leads}</strong></div>
                           <div>Paid: <strong className="tabular-nums">{d.paid}</strong> · AOV: <strong className="tabular-nums">{formatCurrencyIDR(d.aov)}</strong></div>
                         </div>
                         <div className="w-2 h-2 bg-slate-900 rotate-45 -mt-1" />
@@ -827,7 +833,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#127a60]" /> Nilai Harian Reguler
                 <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 ml-2" /> Puncak Kampanye / Spike Event
               </span>
-              <span>Total Periode: {formatCurrencyIDR(grandTotals.revenue)} ({grandTotals.chats} Chats · {grandTotals.leads} Leads · {grandTotals.paid} Paid)</span>
+              <span>Total Periode: {formatCurrencyIDR(grandTotals.revenue)} ({grandTotals.chats} Order Masuk · {grandTotals.leads} Unpaid · {grandTotals.paid} Paid)</span>
             </div>
           </div>
 
@@ -838,8 +844,8 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <tr>
                   <th className="py-2.5 px-3">Tanggal</th>
                   <th className="py-2.5 px-3">Highlight Kampanye</th>
-                  <th className="py-2.5 px-3 text-right">Incoming Chats</th>
-                  <th className="py-2.5 px-3 text-right">Leads</th>
+                  <th className="py-2.5 px-3 text-right">Order Masuk</th>
+                  <th className="py-2.5 px-3 text-right">Unpaid</th>
                   <th className="py-2.5 px-3 text-right">Paid Orders</th>
                   <th className="py-2.5 px-3 text-right">AOV</th>
                   <th className="py-2.5 px-3 text-right">Penjualan</th>
@@ -1170,8 +1176,8 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <th scope="col" className="py-3 px-4">Nama Campaign</th>
                 <th scope="col" className="py-3 px-3">Sub-Channel</th>
                 <th scope="col" className="py-3 px-3">Jadwal</th>
-                <th scope="col" className="py-3 px-3 text-right">Chats</th>
-                <th scope="col" className="py-3 px-3 text-right">Leads</th>
+                <th scope="col" className="py-3 px-3 text-right">Order Masuk</th>
+                <th scope="col" className="py-3 px-3 text-right">Unpaid</th>
                 <th scope="col" className="py-3 px-3 text-right">Paid</th>
                 <th scope="col" className="py-3 px-3 text-right">AOV</th>
                 <th scope="col" className="py-3 px-4 text-right">Revenue</th>
@@ -1286,7 +1292,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <strong className="text-emerald-700 font-bold">{selectedCampaign.paid}</strong>
               </div>
               <div>
-                <span className="text-slate-500 text-3xs block">Chats / Leads:</span>
+                <span className="text-slate-500 text-3xs block">Order Masuk / Unpaid:</span>
                 <strong className="text-slate-900 font-bold">{selectedCampaign.chats} / {selectedCampaign.leads}</strong>
               </div>
               <div>
