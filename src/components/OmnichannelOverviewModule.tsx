@@ -392,12 +392,12 @@ export const OmnichannelOverviewModule: React.FC<OmnichannelOverviewModuleProps>
                 ⭐ Daftar {metrics.crossChannelRows.length} Customer Cross-Channel (Overlap Lintas Kanal)
               </span>
               <span className="text-3xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-300">
-                Beli di TikTok + Belanja di WA CS
+                15 Paid · 3 Leads WA (Belum Closing)
               </span>
             </h3>
             <p className="text-2xs text-slate-500 mt-0.5">
               Bukti validasi deduplikasi ({activePeriodLabel}): Customer yang terdaftar di TikTok dan
-              memiliki riwayat pesanan di WA Commerce.
+              memiliki riwayat pesanan/interaksi di WA Commerce.
             </p>
           </div>
 
@@ -471,10 +471,22 @@ export const OmnichannelOverviewModule: React.FC<OmnichannelOverviewModuleProps>
                       {item.kota}, {item.provinsi}
                     </td>
                     <td className="py-2.5 px-3.5 text-center font-bold font-mono text-slate-800">
-                      {item.waPaidOrders}x Paid
+                      {item.waPaidOrders > 0 ? (
+                        <span>{item.waPaidOrders}x Paid</span>
+                      ) : (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-3xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          Belum Closing
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5 font-bold font-mono text-[#127a60]">
-                      {formatCurrencyIDR(item.waSpend)}
+                      {item.waPaidOrders > 0 ? (
+                        formatCurrencyIDR(item.waSpend)
+                      ) : (
+                        <span className="text-slate-400 font-normal text-2xs italic">
+                          Rp 0 (Unpaid)
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">

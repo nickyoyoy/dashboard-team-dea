@@ -50,7 +50,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const [selectedTier, setSelectedTier] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [selectedProvinsi, setSelectedProvinsi] = useState('all');
-  const [selectedSegment, setSelectedSegment] = useState<'all' | 'omnichannel' | 'tiktok_only'>('all');
+  const [selectedSegment, setSelectedSegment] = useState<
+    'all' | 'omnichannel_paid' | 'omnichannel_unpaid' | 'tiktok_only'
+  >('all');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('all');
   const [selectedRecency, setSelectedRecency] = useState<'all' | CallbackRecencyBucket>('all');
   const [page, setPage] = useState(0);
@@ -112,6 +114,14 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
     () => records.filter((r) => r.isOmnichannel).length,
     [records]
   );
+  const omnichannelPaidCount = useMemo(
+    () => records.filter((r) => r.isOmnichannel && (r.waCommerceOrders || 0) > 0).length,
+    [records]
+  );
+  const omnichannelUnpaidCount = useMemo(
+    () => records.filter((r) => r.isOmnichannel && (!r.waCommerceOrders || r.waCommerceOrders === 0)).length,
+    [records]
+  );
   const topVariant = variantOptions[0]?.name || 'Dominant (Pro Player)';
 
   // Filtering
@@ -127,9 +137,22 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
         if (!matchName && !matchPhone && !matchCity && !matchVariant) return false;
       }
 
-      // Segment filter (Omnichannel vs TikTok Only)
-      if (selectedSegment === 'omnichannel' && !r.isOmnichannel) return false;
-      if (selectedSegment === 'tiktok_only' && r.isOmnichannel) return false;
+      // Segment filter (Omnichannel Paid vs Leads WA Belum Closing vs TikTok Only)
+      if (
+        selectedSegment === 'omnichannel_paid' &&
+        (!r.isOmnichannel || (r.waCommerceOrders || 0) === 0)
+      ) {
+        return false;
+      }
+      if (
+        selectedSegment === 'omnichannel_unpaid' &&
+        (!r.isOmnichannel || (r.waCommerceOrders || 0) > 0)
+      ) {
+        return false;
+      }
+      if (selectedSegment === 'tiktok_only' && r.isOmnichannel) {
+        return false;
+      }
 
       // Variant filter
       if (selectedVariant !== 'all' && r.varianFavorit !== selectedVariant) {
@@ -418,13 +441,16 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                 aria-label="Filter Segment Kanal"
                 value={selectedSegment}
                 onChange={(e) => {
-                  setSelectedSegment(e.target.value as 'all' | 'omnichannel' | 'tiktok_only');
+                  setSelectedSegment(
+                    e.target.value as 'all' | 'omnichannel_paid' | 'omnichannel_unpaid' | 'tiktok_only'
+                  );
                   setPage(0);
                 }}
                 className="py-1.5 px-3 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
               >
                 <option value="all">Semua Segment ({records.length})</option>
-                <option value="omnichannel">⭐ Omnichannel Buyer ({omnichannelCount})</option>
+                <option value="omnichannel_paid">⭐ Omnichannel Paid ({omnichannelPaidCount})</option>
+                <option value="omnichannel_unpaid">💬 Leads WA (Belum Closing) ({omnichannelUnpaidCount})</option>
                 <option value="tiktok_only">🎯 TikTok Only ({records.length - omnichannelCount})</option>
               </select>
             </div>
@@ -630,18 +656,36 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                             {c.nama}
                           </span>
                           {c.isOmnichannel && (
-                            <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-2xs cursor-help"
-                              title={`Omnichannel Customer: Beli di TikTok & ${c.waCommerceOrders}x order di WA Commerce (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}) Total: Rp ${(c.waCommerceSpend || 0).toLocaleString('id-ID')}`}
-                            >
-                              ⭐ Omnichannel
-                            </span>
+                            (c.waCommerceOrders || 0) > 0 ? (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-2xs cursor-help"
+                                title={`Omnichannel Paid: Beli di TikTok & ${c.waCommerceOrders}x order PAID di WA Commerce (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}) Total: Rp ${(c.waCommerceSpend || 0).toLocaleString('id-ID')}`}
+                              >
+                                ⭐ Omnichannel Paid
+                              </span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-3xs font-bold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs cursor-help"
+                                title={`Leads WA (Belum Closing): Customer ini pernah tercatat di WA Commerce tapi status pesanan UNPAID (CS: ${c.waHandledBy?.join(', ') || 'Team CS'}), lalu belanja di TikTok.`}
+                              >
+                                💬 Leads WA
+                              </span>
+                            )
                           )}
                         </div>
                         {c.isOmnichannel && (
-                          <div className="text-3xs text-amber-700 font-semibold mt-0.5">
-                            Repeat di WA: Rp {((c.waCommerceSpend || 0) / 1000).toFixed(0)}k ({c.waCommerceOrders}x · CS {c.waHandledBy?.join(', ')})
-                          </div>
+                          (c.waCommerceOrders || 0) > 0 ? (
+                            <div className="text-3xs text-amber-700 font-semibold mt-0.5">
+                              Repeat di WA: Rp {((c.waCommerceSpend || 0) / 1000).toFixed(0)}k ({c.waCommerceOrders}x Paid · CS {c.waHandledBy?.join(', ')})
+                            </div>
+                          ) : (
+                            <div className="text-3xs text-amber-800 font-semibold mt-0.5 flex items-center gap-1">
+                              <span>Pernah di WA (CS {c.waHandledBy?.join(', ')}):</span>
+                              <span className="px-1 py-0.5 rounded bg-amber-200/90 text-amber-950 font-bold border border-amber-300 text-3xs">
+                                Belum Closing (Unpaid)
+                              </span>
+                            </div>
+                          )
                         )}
                         <div className="flex items-center gap-1.5 mt-0.5 text-2xs font-mono text-slate-500">
                           <span>{c.kontak || '-'}</span>
