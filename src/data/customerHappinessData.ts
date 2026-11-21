@@ -1,4 +1,11 @@
-export type HappinessSubChannel = 'ScentplusClub' | 'Threads' | 'TikTok' | 'StoryWA' | 'Instagram';
+export type HappinessSubChannel =
+  | 'ScentplusClub'
+  | 'Threads'
+  | 'TikTok'
+  | 'StoryWA'
+  | 'Instagram'
+  | 'MetaAds'
+  | 'TanpaAttribution';
 
 export interface HappinessCampaignRow {
   id: number;

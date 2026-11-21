@@ -178,6 +178,8 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
       'TikTok',
       'StoryWA',
       'Threads',
+      'MetaAds',
+      'TanpaAttribution',
     ];
 
     const totalRev = grandTotals.revenue || 1;
@@ -259,6 +261,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
         return 'bg-amber-50 text-amber-800 border-amber-200';
       case 'Threads':
         return 'bg-slate-100 text-slate-800 border-slate-300';
+      case 'MetaAds':
+        return 'bg-blue-50 text-blue-800 border-blue-200';
+      case 'TanpaAttribution':
+        return 'bg-stone-100 text-stone-700 border-stone-300';
       default:
         return 'bg-slate-50 text-slate-700 border-slate-200';
     }
@@ -556,6 +562,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                         ? 'bg-[#7c3aed]'
                         : src.subChannel === 'StoryWA'
                         ? 'bg-[#d97706]'
+                         : src.subChannel === 'MetaAds'
+                         ? 'bg-[#1d4ed8]'
+                         : src.subChannel === 'TanpaAttribution'
+                         ? 'bg-[#a8a29e]'
                         : 'bg-[#475569]'
                     }`}
                     title={`${src.subChannel}: ${formatPercent(src.shareRevPct / 100, 1)} (${formatCurrencyIDR(src.revenue)})`}
@@ -568,11 +578,13 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#7c3aed]" /> TikTok</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#d97706]" /> Story WA</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#475569]" /> Threads</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#1d4ed8]" /> Meta Ads</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#a8a29e]" /> Tanpa Attribution</span>
               </div>
             </div>
 
             {/* Source Performance Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {sourcePerformance.map((src) => (
                 <div
                   key={src.subChannel}
@@ -1163,6 +1175,12 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
               <option value="StoryWA">
                 Story WA ({periodCampaigns.filter((r) => r.subChannel === 'StoryWA').length})
               </option>
+              <option value="MetaAds">
+                Meta Ads ({periodCampaigns.filter((r) => r.subChannel === 'MetaAds').length})
+              </option>
+              <option value="TanpaAttribution">
+                Tanpa Attribution ({periodCampaigns.filter((r) => r.subChannel === 'TanpaAttribution').length})
+              </option>
             </select>
           </div>
         </div>
@@ -1176,11 +1194,11 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <th scope="col" className="py-3 px-4">Nama Campaign</th>
                 <th scope="col" className="py-3 px-3">Sub-Channel</th>
                 <th scope="col" className="py-3 px-3">Jadwal</th>
-                <th scope="col" className="py-3 px-3 text-right">Order Masuk</th>
-                <th scope="col" className="py-3 px-3 text-right">Unpaid</th>
+                <th scope="col" className="py-3 px-3 text-right" title="Jumlah order/invoice yang dibuat CS di WACommerce (Paid + Unpaid). Bukan jumlah chat masuk.">Order Masuk</th>
+                <th scope="col" className="py-3 px-3 text-right" title="Order berstatus UNPAID/PENDING (belum closing).">Unpaid</th>
                 <th scope="col" className="py-3 px-3 text-right">Paid</th>
                 <th scope="col" className="py-3 px-3 text-right">AOV</th>
-                <th scope="col" className="py-3 px-4 text-right">Revenue</th>
+                <th scope="col" className="py-3 px-4 text-right" title="Gross: total pembayaran termasuk ongkir, sama dengan WACommerce.">Revenue (Gross)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

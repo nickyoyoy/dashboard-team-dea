@@ -27,19 +27,20 @@ export interface LiveHappinessDataset {
 function classifyHappinessSubChannel(
   sourceChannel?: string,
   campaignName?: string
-): HappinessSubChannel | null {
+): HappinessSubChannel {
   const src = (sourceChannel || '').toLowerCase().trim();
   const name = (campaignName || '').toLowerCase().trim();
 
-  // Exclude Paid Meta Ads (belongs to Ads division, not Customer Happiness)
   if (
     src === 'meta_ads' ||
     name.startsWith('meta ctwa') ||
     name.includes('ads first buyer')
   ) {
-    return null;
+    return 'MetaAds';
   }
-
+  if (!name) {
+    return 'TanpaAttribution';
+  }
   if (src === 'instagram' || name.includes('instagram') || name.includes('(ig)')) {
     return 'Instagram';
   }
@@ -52,14 +53,35 @@ function classifyHappinessSubChannel(
   if (src === 'broadcast' || name.includes('story') || name.includes('status wa')) {
     return 'StoryWA';
   }
-
-  // Default retention / community / card / SC campaigns
   return 'ScentplusClub';
 }
 
+const META_AUTO_LABEL = 'Meta Ads (auto - klik iklan)';
+const NO_ATTRIBUTION_LABEL = 'Tanpa attribution (organik / tidak terlacak)';
+
+function resolveCampaignLabel(
+  subChannel: HappinessSubChannel,
+  campaignName?: string
+): string {
+  const name = (campaignName || '').trim();
+  if (subChannel === 'TanpaAttribution') return NO_ATTRIBUTION_LABEL;
+  if (subChannel === 'MetaAds' && !name.toLowerCase().includes('ads first buyer')) {
+    return META_AUTO_LABEL;
+  }
+  return name || NO_ATTRIBUTION_LABEL;
+}
+
+/** Tanggal order dalam WIB (UTC+7), sama dengan tampilan WACommerce. */
 function getDateOnly(isoStr?: string): string {
   if (!isoStr || typeof isoStr !== 'string') return '';
-  return isoStr.slice(0, 10);
+  const t = new Date(isoStr).getTime();
+  if (isNaN(t)) return '';
+  return new Date(t + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function isOpenUnpaid(status?: string): boolean {
+  const s = String(status || '').toUpperCase();
+  return s === 'UNPAID' || s === 'PENDING';
 }
 
 function formatShortUpdated(isoStr?: string): string {
@@ -173,22 +195,23 @@ export function computeHappinessFromOrders(
     const dStr = getDateOnly(o.createdAt);
     if (!dStr.startsWith('2026-11')) return;
     const sub = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
-    if (!sub) return;
+    if (sub === 'MetaAds' || sub === 'TanpaAttribution') return;
     novChats++;
     if (o.campaignName) novCampaignNames.add(o.campaignName);
     if (String(o.paymentStatus || '').toUpperCase() === 'PAID') {
-      novRev += Math.max(0, (o.totalPayment || 0) - (o.shipping || 0));
+      novRev += o.totalPayment || 0;
     }
   });
 
   periodOrders.forEach((o) => {
     const subChannel = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
-    if (!subChannel) return; // Exclude Meta Ads
 
     const dStr = getDateOnly(o.createdAt);
     const isPaid = String(o.paymentStatus || '').toUpperCase() === 'PAID';
-    const netRev = isPaid ? Math.max(0, (o.totalPayment || 0) - (o.shipping || 0)) : 0;
-    const campName = o.campaignName?.trim() || 'Organic Direct WA (Non-Tag)';
+    const openUnpaid = isOpenUnpaid(o.paymentStatus);
+    // Revenue Gross (termasuk ongkir), sama dengan tampilan WACommerce
+    const netRev = isPaid ? Math.max(0, o.totalPayment || 0) : 0;
+    const campName = resolveCampaignLabel(subChannel, o.campaignName);
 
     // Campaign map
     let cEntry = campMap.get(campName);
@@ -213,7 +236,7 @@ export function computeHappinessFromOrders(
     if (isPaid) {
       cEntry.paid++;
       cEntry.revenue += netRev;
-    } else {
+    } else if (openUnpaid) {
       cEntry.leads++;
     }
     if (dStr < cEntry.minDate) cEntry.minDate = dStr;
@@ -236,7 +259,7 @@ export function computeHappinessFromOrders(
     if (isPaid) {
       dEntry.paid++;
       dEntry.revenue += netRev;
-    } else {
+    } else if (openUnpaid) {
       dEntry.leads++;
     }
     if (o.campaignName) {
