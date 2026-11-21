@@ -15,10 +15,9 @@ import { NavigationTabs } from './components/NavigationTabs';
 import { CustomerHappinessModule } from './components/CustomerHappinessModule';
 import { CrmModule } from './components/CrmModule';
 import { CustomerProfilingModule } from './components/CustomerProfilingModule';
-import { OmnichannelOverviewModule } from './components/OmnichannelOverviewModule';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TeamDeaTab>('omnichannel');
+  const [activeTab, setActiveTab] = useState<TeamDeaTab>('customer-profiling');
 
   // CRM Live Data (WACOMMERCE REST API)
   const [crmOrders, setCrmOrders] = useState<WacommerceOrderRecord[]>([]);
@@ -97,14 +96,6 @@ export const App: React.FC = () => {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        {activeTab === 'omnichannel' && (
-          <OmnichannelOverviewModule
-            onNavigateTab={setActiveTab}
-            customerProfiles={profileRecords}
-            crmOrders={crmOrders}
-          />
-        )}
-
         {activeTab === 'customer-profiling' && (
           <CustomerProfilingModule
             records={profileRecords}

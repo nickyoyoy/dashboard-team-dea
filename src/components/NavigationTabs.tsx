@@ -1,6 +1,6 @@
 import React from 'react';
 import { TeamDeaTab } from '../types';
-import { HeartHandshake, Users, Sparkles, Globe } from 'lucide-react';
+import { HeartHandshake, Users, Sparkles } from 'lucide-react';
 
 interface NavigationTabsProps {
   activeTab: TeamDeaTab;
@@ -16,12 +16,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   campaignCount,
 }) => {
   const tabs = [
-    {
-      id: 'omnichannel' as TeamDeaTab,
-      label: 'Ringkasan Multi-Kanal',
-      icon: Globe,
-      activeIconColor: 'text-[#127a60]',
-    },
     {
       id: 'customer-profiling' as TeamDeaTab,
       label: 'E-Commerce (TikTok Profiling)',
