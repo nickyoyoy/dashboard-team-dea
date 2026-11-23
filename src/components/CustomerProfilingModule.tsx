@@ -67,6 +67,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   // Broadcast & Multi-Select State (Poin 5 & 6 Meeting Team Dea)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const [bcVariant, setBcVariant] = useState<string>('all');
+  const [bcProvinsi, setBcProvinsi] = useState<string>('all');
+  const [bcSearch, setBcSearch] = useState<string>('');
   const [broadcastTemplate, setBroadcastTemplate] = useState(
     'Halo Kak {nama}, terima kasih sudah pernah order parfum Scentplus varian {varian}! Spesial bulan ini ada promo eksklusif buat Kakak. Boleh saya kirimkan katalog promonya Kak?'
   );
@@ -252,15 +255,60 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const renderBroadcastMessage = (customer: CustomerProfileRecord) => {
     return broadcastTemplate
       .replace(/\{nama\}/gi, customer.nama || 'Kak')
-      .replace(/\{varian\}/gi, customer.varianFavorit || 'Scentplus');
+      .replace(/\{varian\}/gi, customer.varianFavorit || 'Scentplus')
+      .replace(/\{provinsi\}/gi, customer.provinsi || customer.kota || '');
   };
 
+  // Daftar kandidat yang cocok dengan Matriks Filter di dalam Modal Broadcast
+  const modalFilteredCandidates = useMemo(() => {
+    return records.filter((r) => {
+      if (!normalizePhoneForWa(r.kontak)) return false;
+      if (bcVariant !== 'all' && r.varianFavorit !== bcVariant) return false;
+      if (bcProvinsi !== 'all' && r.provinsi !== bcProvinsi) return false;
+      if (bcSearch.trim()) {
+        const q = bcSearch.toLowerCase();
+        const match =
+          r.nama.toLowerCase().includes(q) ||
+          r.kontak.includes(q) ||
+          (r.kota || '').toLowerCase().includes(q) ||
+          (r.provinsi || '').toLowerCase().includes(q) ||
+          r.varianFavorit.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [records, bcVariant, bcProvinsi, bcSearch]);
+
+  // Target final untuk tombol luar (tabel utama)
   const broadcastTargets = useMemo(() => {
     if (selectedIds.size > 0) {
-      return filteredRecords.filter((r) => selectedIds.has(r.id) && normalizePhoneForWa(r.kontak));
+      return records.filter((r) => selectedIds.has(r.id) && normalizePhoneForWa(r.kontak));
     }
     return filteredRecords.filter((r) => Boolean(normalizePhoneForWa(r.kontak)));
-  }, [filteredRecords, selectedIds]);
+  }, [records, filteredRecords, selectedIds]);
+
+  // Target final aktif di dalam modal (jika ada centang manual -> pakai yang dicentang, jika tidak -> pakai semua hasil matriks filter)
+  const activeModalBroadcastTargets = useMemo(() => {
+    if (selectedIds.size > 0) {
+      return records.filter((r) => selectedIds.has(r.id) && normalizePhoneForWa(r.kontak));
+    }
+    return modalFilteredCandidates;
+  }, [records, selectedIds, modalFilteredCandidates]);
+
+  const handleOpenBroadcastModal = () => {
+    setBcVariant(selectedVariant);
+    setBcProvinsi(selectedProvinsi);
+    setBcSearch(searchTerm);
+    setIsBroadcastModalOpen(true);
+  };
+
+  const handleSelectAllModalCandidates = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      modalFilteredCandidates.forEach((c) => next.add(c.id));
+      return next;
+    });
+  };
 
   const toggleSelectRow = (id: number) => {
     setSelectedIds((prev) => {
@@ -294,12 +342,13 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   };
 
   const handleExportBroadcastCsv = () => {
-    const headers = ['name', 'phone', 'varian_favorit', 'kota', 'pesan_promo'];
+    const headers = ['name', 'phone', 'varian_favorit', 'provinsi', 'kota', 'pesan_promo'];
     const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
-    const rows = broadcastTargets.map((c) => [
+    const rows = activeModalBroadcastTargets.map((c) => [
       escapeCsv(c.nama),
       escapeCsv(normalizePhoneForWa(c.kontak)),
       escapeCsv(c.varianFavorit),
+      escapeCsv(c.provinsi || ''),
       escapeCsv(c.kota || ''),
       escapeCsv(renderBroadcastMessage(c)),
     ]);
@@ -730,14 +779,14 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
             <button
               type="button"
-              onClick={() => setIsBroadcastModalOpen(true)}
-              disabled={broadcastTargets.length === 0}
+              onClick={handleOpenBroadcastModal}
+              disabled={records.length === 0}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-bold text-white bg-[#127a60] hover:bg-emerald-800 shadow-xs transition disabled:opacity-40 cursor-pointer"
-              title="Broadcast promo ke beberapa customer sekaligus (Export CSV WACommerce atau Queue WA)"
+              title="Broadcast promo berdasarkan matriks Varian Parfum, Provinsi, Nama, atau pilih manual"
             >
               <Send className="w-3.5 h-3.5" />
               <span>
-                Broadcast Promo ({selectedIds.size > 0 ? `${selectedIds.size} Dipilih` : `${broadcastTargets.length} Filtered`})
+                Broadcast Promo ({selectedIds.size > 0 ? `${selectedIds.size} Dipilih` : `${broadcastTargets.length} Target`})
               </span>
             </button>
           </div>
@@ -1058,7 +1107,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
         </div>
       </div>
 
-      {/* Broadcast Promo Modal (Poin 5 & 6 Meeting Team Dea) */}
+      {/* Broadcast Promo Modal dengan Matriks Target (Varian Parfum, Provinsi, Nama, Select Manual) */}
       {isBroadcastModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
@@ -1066,16 +1115,16 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
           aria-modal="true"
           aria-label="Broadcast Promo Customer TikTok"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Send className="w-4 h-4 text-[#127a60]" />
-                  Broadcast Promo Customer ({broadcastTargets.length} Target Valid)
+                  Broadcast Promo Matriks ({activeModalBroadcastTargets.length} Target Aktif)
                 </h3>
                 <p className="text-2xs text-slate-500 mt-0.5">
-                  Pilih ekspor CSV resmi untuk Broadcast WACommerce (aman anti-banned) atau kirim cepat via antrean WhatsApp.
+                  Saring target berdasarkan <strong>Varian Parfum</strong>, <strong>Provinsi</strong>, <strong>Nama</strong>, atau <strong>centang manual</strong> di bawah.
                 </p>
               </div>
               <button
@@ -1090,35 +1139,157 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
 
             {/* Modal Body */}
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Template Editor */}
+              {/* SECTION 1: MATRIKS FILTER TARGET (Varian, Provinsi, Nama) */}
+              <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-2xs font-bold uppercase tracking-wider text-slate-700">
+                    Matriks Target Broadcast
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 text-3xs">
+                    <span className="text-slate-600">
+                      Hasil Filter: <strong className="text-slate-900">{modalFilteredCandidates.length}</strong>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-emerald-700 font-semibold">
+                      Dipilih Manual: <strong>{selectedIds.size}</strong>
+                    </span>
+                    {(bcVariant !== 'all' || bcProvinsi !== 'all' || bcSearch.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBcVariant('all');
+                          setBcProvinsi('all');
+                          setBcSearch('');
+                        }}
+                        className="text-slate-600 hover:text-slate-900 underline font-semibold cursor-pointer ml-1"
+                      >
+                        Reset Filter
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {/* Filter Varian Parfum */}
+                  <div>
+                    <label htmlFor="bc-variant-filter" className="block text-3xs font-semibold text-slate-600 mb-1">
+                      Varian Parfum
+                    </label>
+                    <select
+                      id="bc-variant-filter"
+                      value={bcVariant}
+                      onChange={(e) => setBcVariant(e.target.value)}
+                      className="w-full py-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+                    >
+                      <option value="all">Semua Varian ({records.length})</option>
+                      {variantOptions.map((v) => (
+                        <option key={v.name} value={v.name}>
+                          {v.name} ({v.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Filter Provinsi */}
+                  <div>
+                    <label htmlFor="bc-provinsi-filter" className="block text-3xs font-semibold text-slate-600 mb-1">
+                      Provinsi
+                    </label>
+                    <select
+                      id="bc-provinsi-filter"
+                      value={bcProvinsi}
+                      onChange={(e) => setBcProvinsi(e.target.value)}
+                      className="w-full py-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+                    >
+                      <option value="all">Semua Provinsi</option>
+                      {provinsiOptions.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name} ({p.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Cari Nama / No WA */}
+                  <div>
+                    <label htmlFor="bc-search-input" className="block text-3xs font-semibold text-slate-600 mb-1">
+                      Cari Nama / No WA / Kota
+                    </label>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="bc-search-input"
+                        type="text"
+                        placeholder="Ketik nama customer..."
+                        value={bcSearch}
+                        onChange={(e) => setBcSearch(e.target.value)}
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Manual Selection Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-3xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSelectAllModalCandidates}
+                      disabled={modalFilteredCandidates.length === 0}
+                      className="px-2.5 py-1 rounded-md bg-white hover:bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200 transition cursor-pointer disabled:opacity-40"
+                    >
+                      Centang Semua Hasil Filter ({modalFilteredCandidates.length})
+                    </button>
+                    {selectedIds.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearSelection}
+                        className="px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 text-rose-700 font-semibold border border-rose-200 transition cursor-pointer"
+                      >
+                        Hapus Centang Manual ({selectedIds.size})
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-slate-500">
+                    Mode aktif:{' '}
+                    <strong className="text-slate-800">
+                      {selectedIds.size > 0
+                        ? `Pilihan Manual (${activeModalBroadcastTargets.length} org)`
+                        : `Semua Hasil Matriks (${activeModalBroadcastTargets.length} org)`}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* SECTION 2: TEMPLATE EDITOR */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label htmlFor="broadcast-template-input" className="font-bold text-slate-800">
                     Template Pesan Promo
                   </label>
                   <span className="text-3xs text-slate-500 font-mono">
-                    Variabel otomatis: <strong>{'{nama}'}</strong> &amp; <strong>{'{varian}'}</strong>
+                    Variabel: <strong>{'{nama}'}</strong> · <strong>{'{varian}'}</strong> · <strong>{'{provinsi}'}</strong>
                   </span>
                 </div>
                 <textarea
                   id="broadcast-template-input"
-                  rows={3}
+                  rows={2}
                   value={broadcastTemplate}
                   onChange={(e) => setBroadcastTemplate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#127a60]"
+                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#127a60]"
                 />
-                {broadcastTargets[0] && (
-                  <div className="mt-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80 text-2xs text-emerald-950">
+                {activeModalBroadcastTargets[0] && (
+                  <div className="mt-1.5 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80 text-2xs text-emerald-950">
                     <span className="font-bold text-emerald-800 block mb-0.5">
-                      Preview Pesan ({broadcastTargets[0].nama}):
+                      Preview Pesan ({activeModalBroadcastTargets[0].nama}):
                     </span>
-                    {renderBroadcastMessage(broadcastTargets[0])}
+                    {renderBroadcastMessage(activeModalBroadcastTargets[0])}
                   </div>
                 )}
               </div>
 
-              {/* Opsi 1: Export CSV untuk Broadcast WACommerce */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* SECTION 3: OPSI 1 EXPORT CSV WACOMMERCE */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <span className="inline-block px-2 py-0.5 rounded text-3xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 mb-1">
                     Rekomendasi Aman Anti-Banned
@@ -1127,32 +1298,33 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                     1. Export CSV Siap Upload ke Menu Broadcast WACommerce
                   </h4>
                   <p className="text-2xs text-slate-600 mt-0.5">
-                    Berisi {broadcastTargets.length} nomor format 628xx + nama + pesan personal siap blast massal via WACommerce resmi.
+                    Berisi {activeModalBroadcastTargets.length} nomor format 628xx + nama + varian + provinsi + pesan personal.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleExportBroadcastCsv}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-[#127a60] hover:bg-emerald-800 transition shrink-0 cursor-pointer"
+                  disabled={activeModalBroadcastTargets.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-[#127a60] hover:bg-emerald-800 transition shrink-0 cursor-pointer disabled:opacity-40"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Download CSV ({broadcastTargets.length})</span>
+                  <span>Download CSV ({activeModalBroadcastTargets.length})</span>
                 </button>
               </div>
 
-              {/* Opsi 2: Queue Sender Cepat 1-per-1 */}
+              {/* SECTION 4: DAFTAR TARGET & SELECT MANUAL + QUEUE SENDER */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="font-bold text-slate-900 text-xs">
-                      2. Antrean Kirim Cepat (Queue WA / WACommerce)
+                      2. Daftar Target (Select Manual &amp; Antrean Kirim Cepat)
                     </h4>
                     <p className="text-3xs text-slate-500">
-                      Terkirim sesi ini: <strong>{sentQueueIds.size}</strong> / {broadcastTargets.length} customer
+                      Centang baris untuk pilih manual · Terkirim sesi ini: <strong>{sentQueueIds.size}</strong> / {activeModalBroadcastTargets.length}
                     </p>
                   </div>
                   {(() => {
-                    const nextTarget = broadcastTargets.find((c) => !sentQueueIds.has(c.id));
+                    const nextTarget = activeModalBroadcastTargets.find((c) => !sentQueueIds.has(c.id));
                     return nextTarget ? (
                       <button
                         type="button"
@@ -1163,57 +1335,84 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                         <span>Kirim Berikutnya ({nextTarget.nama.split(' ')[0]})</span>
                       </button>
                     ) : (
-                      <span className="text-2xs font-bold text-emerald-700">Semua antrean terkirim</span>
+                      <span className="text-2xs font-bold text-emerald-700">
+                        {activeModalBroadcastTargets.length === 0 ? 'Belum ada target' : 'Semua antrean terkirim'}
+                      </span>
                     );
                   })()}
                 </div>
-                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
-                  {broadcastTargets.slice(0, 50).map((c) => {
-                    const isSent = sentQueueIds.has(c.id);
-                    const phone = normalizePhoneForWa(c.kontak);
-                    return (
-                      <div
-                        key={c.id}
-                        className={`px-3.5 py-2 flex items-center justify-between gap-2 ${
-                          isSent ? 'bg-emerald-50/40' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-800 truncate">{c.nama}</div>
-                          <div className="text-3xs text-slate-500 font-mono truncate">
-                            {phone} · {c.varianFavorit}
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                  {modalFilteredCandidates.length === 0 ? (
+                    <div className="py-6 text-center text-2xs text-slate-400">
+                      Tidak ada customer yang cocok dengan kombinasi filter Varian, Provinsi, dan Nama di atas.
+                    </div>
+                  ) : (
+                    modalFilteredCandidates.slice(0, 80).map((c) => {
+                      const isSent = sentQueueIds.has(c.id);
+                      const isChecked = selectedIds.has(c.id);
+                      const phone = normalizePhoneForWa(c.kontak);
+                      return (
+                        <div
+                          key={c.id}
+                          className={`px-3.5 py-2 flex items-center justify-between gap-2 ${
+                            isChecked
+                              ? 'bg-emerald-50/60'
+                              : isSent
+                              ? 'bg-slate-50/70'
+                              : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih manual ${c.nama}`}
+                              checked={isChecked}
+                              onChange={() => toggleSelectRow(c.id)}
+                              className="rounded border-slate-300 text-[#127a60] focus:ring-[#127a60] cursor-pointer shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-800 truncate flex items-center gap-1.5">
+                                <span className="truncate">{c.nama}</span>
+                                <span className="text-3xs font-normal px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                  {c.varianFavorit}
+                                </span>
+                              </div>
+                              <div className="text-3xs text-slate-500 font-mono truncate">
+                                {phone} · {c.provinsi || c.kota || '-'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSendQueueItem(c)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-bold transition cursor-pointer ${
+                                isSent
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              }`}
+                            >
+                              {isSent ? <Check className="w-3 h-3" /> : <MessageCircle className="w-3 h-3" />}
+                              <span>{isSent ? 'Terkirim' : 'Kirim WA'}</span>
+                            </button>
+                            <a
+                              href={`https://dashboard.wacommerce.id/chats?search=${phone}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
+                              title="Buka di Inbox WACommerce"
+                            >
+                              <span>WACom</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleSendQueueItem(c)}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-bold transition cursor-pointer ${
-                              isSent
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            }`}
-                          >
-                            {isSent ? <Check className="w-3 h-3" /> : <MessageCircle className="w-3 h-3" />}
-                            <span>{isSent ? 'Terkirim' : 'Kirim WA'}</span>
-                          </button>
-                          <a
-                            href={`https://dashboard.wacommerce.id/chats?search=${phone}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
-                            title="Buka di Inbox WACommerce"
-                          >
-                            <span>WACom</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {broadcastTargets.length > 50 && (
+                      );
+                    })
+                  )}
+                  {modalFilteredCandidates.length > 80 && (
                     <div className="px-3.5 py-2 text-center text-3xs text-slate-500 bg-slate-50">
-                      Menampilkan 50 teratas di antrean. Gunakan tombol <strong>Download CSV</strong> di atas untuk memproses seluruh {broadcastTargets.length} kontak sekaligus.
+                      Menampilkan 80 teratas. Gunakan filter <strong>Varian / Provinsi / Nama</strong> atau klik <strong>Download CSV</strong> untuk memproses seluruh {activeModalBroadcastTargets.length} target.
                     </div>
                   )}
                 </div>
