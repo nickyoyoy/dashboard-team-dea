@@ -24,6 +24,10 @@ import {
   Award,
   ChevronLeft,
   ChevronRight,
+  Send,
+  Download,
+  X,
+  CheckSquare,
 } from 'lucide-react';
 
 interface CustomerProfilingModuleProps {
@@ -59,6 +63,14 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const [pageSize, setPageSize] = useState(15);
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+
+  // Broadcast & Multi-Select State (Poin 5 & 6 Meeting Team Dea)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const [broadcastTemplate, setBroadcastTemplate] = useState(
+    'Halo Kak {nama}, terima kasih sudah pernah order parfum Scentplus varian {varian}! Spesial bulan ini ada promo eksklusif buat Kakak. Boleh saya kirimkan katalog promonya Kak?'
+  );
+  const [sentQueueIds, setSentQueueIds] = useState<Set<number>>(new Set());
 
   // Extract unique filter options
   const variantOptions = useMemo(() => {
@@ -226,6 +238,87 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
       onRecordStatusChange(id, newStatus);
     }
     setUpdatingId(null);
+  };
+
+  // Helpers for Broadcast & WACommerce Quick Chat (Poin 5 & 6)
+  const normalizePhoneForWa = (phone: string): string => {
+    const digits = (phone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('0')) return '62' + digits.slice(1);
+    if (digits.startsWith('8')) return '62' + digits;
+    return digits;
+  };
+
+  const renderBroadcastMessage = (customer: CustomerProfileRecord) => {
+    return broadcastTemplate
+      .replace(/\{nama\}/gi, customer.nama || 'Kak')
+      .replace(/\{varian\}/gi, customer.varianFavorit || 'Scentplus');
+  };
+
+  const broadcastTargets = useMemo(() => {
+    if (selectedIds.size > 0) {
+      return filteredRecords.filter((r) => selectedIds.has(r.id) && normalizePhoneForWa(r.kontak));
+    }
+    return filteredRecords.filter((r) => Boolean(normalizePhoneForWa(r.kontak)));
+  }, [filteredRecords, selectedIds]);
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    const pageIds = paginatedRecords.map((r) => r.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllFiltered = () => {
+    setSelectedIds(new Set(filteredRecords.map((r) => r.id)));
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleExportBroadcastCsv = () => {
+    const headers = ['name', 'phone', 'varian_favorit', 'kota', 'pesan_promo'];
+    const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+    const rows = broadcastTargets.map((c) => [
+      escapeCsv(c.nama),
+      escapeCsv(normalizePhoneForWa(c.kontak)),
+      escapeCsv(c.varianFavorit),
+      escapeCsv(c.kota || ''),
+      escapeCsv(renderBroadcastMessage(c)),
+    ]);
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `broadcast_wacommerce_tiktok_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSendQueueItem = (customer: CustomerProfileRecord) => {
+    const phone = normalizePhoneForWa(customer.kontak);
+    if (!phone) return;
+    const msg = renderBroadcastMessage(customer);
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    setSentQueueIds((prev) => new Set(prev).add(customer.id));
   };
 
   // Helper for variant badge styling
@@ -575,38 +668,79 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
           </div>
         </div>
 
-        {/* Filter results info */}
-        <div className="flex items-center justify-between text-2xs text-slate-500 pt-1 border-t border-slate-100">
-          <div>
-            Menampilkan <span className="font-bold text-slate-800">{filteredRecords.length}</span> dari{' '}
-            <span className="font-bold text-slate-800">{records.length}</span> customer terdaftar.
+        {/* Filter results info & Broadcast Action Bar (Poin 5 Meeting Team Dea) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-slate-500 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Menampilkan <span className="font-bold text-slate-800">{filteredRecords.length}</span> dari{' '}
+              <span className="font-bold text-slate-800">{records.length}</span> customer terdaftar.
+            </span>
+            {selectedIds.size > 0 ? (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                <CheckSquare className="w-3 h-3" />
+                {selectedIds.size} dipilih
+                <button
+                  type="button"
+                  onClick={handleClearSelection}
+                  className="text-emerald-700 hover:text-emerald-950 underline ml-1 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </span>
+            ) : (
+              filteredRecords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSelectAllFiltered}
+                  className="text-slate-600 hover:text-emerald-700 font-semibold underline cursor-pointer"
+                >
+                  Pilih Semua ({filteredRecords.length})
+                </button>
+              )
+            )}
           </div>
-          {(selectedVariant !== 'all' ||
-            selectedTier !== 'all' ||
-            selectedStatus !== 'all' ||
-            selectedProvinsi !== 'all' ||
-            selectedSegment !== 'all' ||
-            selectedPeriod !== 'all' ||
-            selectedRecency !== 'all' ||
-            searchTerm) && (
+
+          <div className="flex items-center gap-2">
+            {(selectedVariant !== 'all' ||
+              selectedTier !== 'all' ||
+              selectedStatus !== 'all' ||
+              selectedProvinsi !== 'all' ||
+              selectedSegment !== 'all' ||
+              selectedPeriod !== 'all' ||
+              selectedRecency !== 'all' ||
+              searchTerm) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setSelectedVariant('all');
+                  setSelectedTier('all');
+                  setSelectedStatus('all');
+                  setSelectedProvinsi('all');
+                  setSelectedSegment('all');
+                  setSelectedPeriod('all');
+                  setSelectedRecency('all');
+                  setPage(0);
+                }}
+                className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer underline"
+              >
+                Reset Filter
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setSelectedVariant('all');
-                setSelectedTier('all');
-                setSelectedStatus('all');
-                setSelectedProvinsi('all');
-                setSelectedSegment('all');
-                setSelectedPeriod('all');
-                setSelectedRecency('all');
-                setPage(0);
-              }}
-              className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer underline"
+              onClick={() => setIsBroadcastModalOpen(true)}
+              disabled={broadcastTargets.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-bold text-white bg-[#127a60] hover:bg-emerald-800 shadow-xs transition disabled:opacity-40 cursor-pointer"
+              title="Broadcast promo ke beberapa customer sekaligus (Export CSV WACommerce atau Queue WA)"
             >
-              Reset Semua Filter
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                Broadcast Promo ({selectedIds.size > 0 ? `${selectedIds.size} Dipilih` : `${broadcastTargets.length} Filtered`})
+              </span>
             </button>
-          )}
+          </div>
         </div>
       </div>
 
@@ -616,20 +750,32 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
           <table className="w-full text-left text-xs text-slate-700 border-collapse">
             <thead className="bg-slate-50/90 text-2xs uppercase tracking-wider text-slate-500 border-b border-slate-200/80 font-bold">
               <tr>
-                <th className="py-3 px-3.5 text-center w-12">#</th>
+                <th className="py-3 px-2.5 text-center w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua baris di halaman ini"
+                    checked={
+                      paginatedRecords.length > 0 &&
+                      paginatedRecords.every((r) => selectedIds.has(r.id))
+                    }
+                    onChange={toggleSelectPage}
+                    className="rounded border-slate-300 text-[#127a60] focus:ring-[#127a60] cursor-pointer"
+                  />
+                </th>
+                <th className="py-3 px-2 text-center w-10">#</th>
                 <th className="py-3 px-3.5">Customer &amp; Kontak</th>
                 <th className="py-3 px-3.5">Varian Parfum Favorit</th>
                 <th className="py-3 px-3.5">Terakhir Belanja (Callback)</th>
                 <th className="py-3 px-3.5 text-center">Total Belanja (Top Spender)</th>
                 <th className="py-3 px-3.5">Domisili</th>
                 <th className="py-3 px-3.5">Status Follow Up CS</th>
-                <th className="py-3 px-3.5 text-center">Aksi Callback</th>
+                <th className="py-3 px-3.5 text-center">Aksi Chat</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {paginatedRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                  <td colSpan={9} className="py-8 text-center text-slate-400">
                     Tidak ada data customer yang sesuai dengan filter pencarian.
                   </td>
                 </tr>
@@ -638,14 +784,28 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                   const globalIndex = currentPage * pageSize + index + 1;
                   const isCopied = copiedPhone === c.kontak;
                   const isUpdating = updatingId === c.id;
+                  const isChecked = selectedIds.has(c.id);
 
                   return (
                     <tr
                       key={c.id || globalIndex}
-                      className="hover:bg-slate-50/70 transition-colors group"
+                      className={`hover:bg-slate-50/70 transition-colors group ${
+                        isChecked ? 'bg-emerald-50/40' : ''
+                      }`}
                     >
+                      {/* Checkbox */}
+                      <td className="py-3 px-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Pilih ${c.nama}`}
+                          checked={isChecked}
+                          onChange={() => toggleSelectRow(c.id)}
+                          className="rounded border-slate-300 text-[#127a60] focus:ring-[#127a60] cursor-pointer"
+                        />
+                      </td>
+
                       {/* # Number */}
-                      <td className="py-3 px-3.5 text-center font-mono text-2xs text-slate-400">
+                      <td className="py-3 px-2 text-center font-mono text-2xs text-slate-400">
                         {globalIndex}
                       </td>
 
@@ -780,23 +940,36 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                         </div>
                       </td>
 
-                      {/* Aksi Callback (WhatsApp 1-Click) */}
+                      {/* Aksi Callback (WhatsApp 1-Click & Quick Chat WACommerce - Poin 6) */}
                       <td className="py-3 px-3.5 text-center">
-                        {c.templateChatWa ? (
-                          <a
-                            href={c.templateChatWa}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-2xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition transform hover:-translate-y-0.5 cursor-pointer"
-                            title="Buka Chat WhatsApp dengan draft penawaran promo varian favorit"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            <span>Chat Promo</span>
-                            <ExternalLink className="w-2.5 h-2.5 opacity-70" />
-                          </a>
-                        ) : (
-                          <span className="text-2xs text-slate-400">-</span>
-                        )}
+                        <div className="inline-flex items-center gap-1.5">
+                          {c.templateChatWa ? (
+                            <a
+                              href={c.templateChatWa}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-2xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition cursor-pointer"
+                              title="Buka Chat WhatsApp dengan draft penawaran promo varian favorit"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Chat WA</span>
+                            </a>
+                          ) : (
+                            <span className="text-2xs text-slate-400">-</span>
+                          )}
+                          {normalizePhoneForWa(c.kontak) && (
+                            <a
+                              href={`https://dashboard.wacommerce.id/chats?search=${normalizePhoneForWa(c.kontak)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-2xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition cursor-pointer"
+                              title="Buka langsung obrolan nomor ini di Inbox WACommerce"
+                            >
+                              <span>WACom</span>
+                              <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                            </a>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -884,6 +1057,171 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
           </div>
         </div>
       </div>
+
+      {/* Broadcast Promo Modal (Poin 5 & 6 Meeting Team Dea) */}
+      {isBroadcastModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Broadcast Promo Customer TikTok"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Send className="w-4 h-4 text-[#127a60]" />
+                  Broadcast Promo Customer ({broadcastTargets.length} Target Valid)
+                </h3>
+                <p className="text-2xs text-slate-500 mt-0.5">
+                  Pilih ekspor CSV resmi untuk Broadcast WACommerce (aman anti-banned) atau kirim cepat via antrean WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBroadcastModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                aria-label="Tutup modal broadcast"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Template Editor */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="broadcast-template-input" className="font-bold text-slate-800">
+                    Template Pesan Promo
+                  </label>
+                  <span className="text-3xs text-slate-500 font-mono">
+                    Variabel otomatis: <strong>{'{nama}'}</strong> &amp; <strong>{'{varian}'}</strong>
+                  </span>
+                </div>
+                <textarea
+                  id="broadcast-template-input"
+                  rows={3}
+                  value={broadcastTemplate}
+                  onChange={(e) => setBroadcastTemplate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#127a60]"
+                />
+                {broadcastTargets[0] && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80 text-2xs text-emerald-950">
+                    <span className="font-bold text-emerald-800 block mb-0.5">
+                      Preview Pesan ({broadcastTargets[0].nama}):
+                    </span>
+                    {renderBroadcastMessage(broadcastTargets[0])}
+                  </div>
+                )}
+              </div>
+
+              {/* Opsi 1: Export CSV untuk Broadcast WACommerce */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="inline-block px-2 py-0.5 rounded text-3xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 mb-1">
+                    Rekomendasi Aman Anti-Banned
+                  </span>
+                  <h4 className="font-bold text-slate-900 text-xs">
+                    1. Export CSV Siap Upload ke Menu Broadcast WACommerce
+                  </h4>
+                  <p className="text-2xs text-slate-600 mt-0.5">
+                    Berisi {broadcastTargets.length} nomor format 628xx + nama + pesan personal siap blast massal via WACommerce resmi.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportBroadcastCsv}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-[#127a60] hover:bg-emerald-800 transition shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download CSV ({broadcastTargets.length})</span>
+                </button>
+              </div>
+
+              {/* Opsi 2: Queue Sender Cepat 1-per-1 */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-xs">
+                      2. Antrean Kirim Cepat (Queue WA / WACommerce)
+                    </h4>
+                    <p className="text-3xs text-slate-500">
+                      Terkirim sesi ini: <strong>{sentQueueIds.size}</strong> / {broadcastTargets.length} customer
+                    </p>
+                  </div>
+                  {(() => {
+                    const nextTarget = broadcastTargets.find((c) => !sentQueueIds.has(c.id));
+                    return nextTarget ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSendQueueItem(nextTarget)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Kirim Berikutnya ({nextTarget.nama.split(' ')[0]})</span>
+                      </button>
+                    ) : (
+                      <span className="text-2xs font-bold text-emerald-700">Semua antrean terkirim</span>
+                    );
+                  })()}
+                </div>
+                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                  {broadcastTargets.slice(0, 50).map((c) => {
+                    const isSent = sentQueueIds.has(c.id);
+                    const phone = normalizePhoneForWa(c.kontak);
+                    return (
+                      <div
+                        key={c.id}
+                        className={`px-3.5 py-2 flex items-center justify-between gap-2 ${
+                          isSent ? 'bg-emerald-50/40' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 truncate">{c.nama}</div>
+                          <div className="text-3xs text-slate-500 font-mono truncate">
+                            {phone} · {c.varianFavorit}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSendQueueItem(c)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-bold transition cursor-pointer ${
+                              isSent
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            {isSent ? <Check className="w-3 h-3" /> : <MessageCircle className="w-3 h-3" />}
+                            <span>{isSent ? 'Terkirim' : 'Kirim WA'}</span>
+                          </button>
+                          <a
+                            href={`https://dashboard.wacommerce.id/chats?search=${phone}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-3xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
+                            title="Buka di Inbox WACommerce"
+                          >
+                            <span>WACom</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {broadcastTargets.length > 50 && (
+                    <div className="px-3.5 py-2 text-center text-3xs text-slate-500 bg-slate-50">
+                      Menampilkan 50 teratas di antrean. Gunakan tombol <strong>Download CSV</strong> di atas untuk memproses seluruh {broadcastTargets.length} kontak sekaligus.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,7 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import { CustomerHappinessSummary, DatePreset } from '../types';
 import { WacommerceOrderRecord } from '../services/crmDataSource';
-import { computeHappinessFromOrders } from '../services/happinessDataSource';
+import {
+  computeHappinessFromOrders,
+  UnpaidUrgencyStage,
+} from '../services/happinessDataSource';
 import {
   HAPPINESS_CAMPAIGN_ROWS,
   HAPPINESS_10_INDICATORS,
@@ -31,11 +34,17 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
+  AlertTriangle,
+  Info,
+  MessageCircle,
+  ExternalLink,
+  Filter,
 } from 'lucide-react';
 
 interface CustomerHappinessModuleProps {
   summary?: CustomerHappinessSummary;
   orders?: WacommerceOrderRecord[];
+  inboundChatsTotal?: number;
   dataSource?: 'live' | 'snapshot';
   syncedAt?: string;
   isSyncing?: boolean;
@@ -44,10 +53,11 @@ interface CustomerHappinessModuleProps {
 
 const PAGE_SIZE = 7;
 
-type ViewMode = 'overview' | 'daily' | 'aftersales' | 'rubric';
+type ViewMode = 'overview' | 'unpaid_sop' | 'daily' | 'aftersales' | 'rubric';
 
 export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = ({
   orders = [],
+  inboundChatsTotal,
   dataSource = 'snapshot',
   syncedAt = '',
   isSyncing = false,
@@ -59,6 +69,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(null);
   const [dailyMetric, setDailyMetric] = useState<'revenue' | 'chats' | 'leads' | 'aov'>('revenue');
   const [aftersalesFilter, setAftersalesFilter] = useState<'all' | 'akan_dikirim' | 'sedang_dikirim' | 'sudah_diterima'>('all');
+  const [unpaidStageFilter, setUnpaidStageFilter] = useState<'all' | UnpaidUrgencyStage>('all');
 
   // Date Range Filter State (Default to October 2026 baseline or live November MTD)
   const [datePreset, setDatePreset] = useState<DatePreset>('mtd');
@@ -75,8 +86,13 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
   // Compute live datasets directly from WACommerce API orders
   const liveDataset = useMemo(() => {
-    return computeHappinessFromOrders(orders, startDate, endDate);
-  }, [orders, startDate, endDate]);
+    return computeHappinessFromOrders(orders, startDate, endDate, inboundChatsTotal);
+  }, [orders, startDate, endDate, inboundChatsTotal]);
+
+  const filteredUnpaidItems = useMemo(() => {
+    if (unpaidStageFilter === 'all') return liveDataset.unpaidPipeline.items;
+    return liveDataset.unpaidPipeline.items.filter((item) => item.stage === unpaidStageFilter);
+  }, [liveDataset.unpaidPipeline.items, unpaidStageFilter]);
 
   const isLiveConnected = dataSource === 'live' && liveDataset.isLiveAttributed;
 
@@ -170,7 +186,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
     return { ...res, aov };
   }, [filteredRows]);
 
-  // Detailed Source Performance Breakdown
+  // Detailed Source Performance Breakdown (MetaAds & TanpaAttribution dihapus sesuai SOP Team Dea)
   const sourcePerformance = useMemo(() => {
     const subChannels: HappinessSubChannel[] = [
       'ScentplusClub',
@@ -178,8 +194,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
       'TikTok',
       'StoryWA',
       'Threads',
-      'MetaAds',
-      'TanpaAttribution',
     ];
 
     const totalRev = grandTotals.revenue || 1;
@@ -350,7 +364,25 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-slate-500" />
-            <span>Overview &amp; Channel Share</span>
+            <span>Overview &amp; Funnel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('unpaid_sop')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
+              activeView === 'unpaid_sop'
+                ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-medium'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <span>Follow-Up Unpaid (SOP Tri)</span>
+            {liveDataset.unpaidPipeline.totalUnpaid > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-3xs font-mono font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                {liveDataset.unpaidPipeline.totalUnpaid}
+              </span>
+            )}
           </button>
 
           <button
@@ -526,9 +558,100 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
         </div>
       </div>
 
-      {/* VIEW 1: OVERVIEW & SOURCE PERFORMANCE (DEFAULT) */}
+      {/* VIEW 1: OVERVIEW, FUNNEL KONVERSI & SOURCE PERFORMANCE (DEFAULT) */}
       {activeView === 'overview' && (
         <div className="space-y-4">
+          {/* Funnel Konversi Chat/Leads -> Sales & Loss Sales Tracker (Poin 1 Meeting Team Dea) */}
+          <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                  <Filter className="w-4 h-4 text-[#127a60]" />
+                  Funnel Konversi Leads → Sales &amp; Loss Sales Tracker
+                </h2>
+                <p className="text-2xs text-slate-500 mt-0.5">
+                  Menghitung seluruh chat/leads masuk (termasuk tanya-tanya / ghosting) hingga closing Paid untuk memantau rasio konversi dan loss sales.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-3xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
+                <Info className="w-3 h-3 text-slate-400" />
+                {liveDataset.funnel.isChatsLive
+                  ? 'Sumber Leads: API Chats Live WACommerce'
+                  : 'Sumber Leads: Total Order Masuk (Paid + Unpaid + Cancel)'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Stage 1: Total Leads / Chat Masuk */}
+              <div className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/80">
+                <div className="flex items-center justify-between text-2xs font-semibold text-slate-500">
+                  <span>1. Total Chat / Leads Masuk</span>
+                  <span className="text-3xs font-mono bg-slate-200/70 text-slate-700 px-1.5 py-0.5 rounded">100%</span>
+                </div>
+                <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                  {formatNumber(liveDataset.funnel.totalInboundLeads || grandTotals.chats)}
+                </div>
+                <p className="text-3xs text-slate-500 mt-1">
+                  Semua klik iklan, bot WA &amp; interaksi masuk
+                </p>
+              </div>
+
+              {/* Stage 2: Order Masuk (Minat Beli / Draft CS) */}
+              <div className="bg-sky-50/50 rounded-xl p-3.5 border border-sky-200/70">
+                <div className="flex items-center justify-between text-2xs font-semibold text-sky-800">
+                  <span>2. Order Masuk (Draft CS)</span>
+                  <span className="text-3xs font-mono bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
+                    {formatPercent(
+                      (liveDataset.funnel.totalInboundLeads || grandTotals.chats) > 0
+                        ? (liveDataset.funnel.totalOrdersCreated || grandTotals.chats) /
+                            (liveDataset.funnel.totalInboundLeads || grandTotals.chats)
+                        : 0,
+                      1
+                    )}
+                  </span>
+                </div>
+                <div className="text-xl font-bold text-sky-950 tabular-nums mt-1">
+                  {formatNumber(liveDataset.funnel.totalOrdersCreated || grandTotals.chats)}
+                </div>
+                <p className="text-3xs text-sky-700 mt-1">
+                  Leads yang lanjut dibuatkan invoice oleh CS
+                </p>
+              </div>
+
+              {/* Stage 3: Closing Paid Sales */}
+              <div className="bg-emerald-50/60 rounded-xl p-3.5 border border-emerald-200/80">
+                <div className="flex items-center justify-between text-2xs font-semibold text-emerald-800">
+                  <span>3. Closing Paid (Sales)</span>
+                  <span className="text-3xs font-mono bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
+                    CVR {formatPercent(liveDataset.funnel.chatToSalesPct / 100, 1)}
+                  </span>
+                </div>
+                <div className="text-xl font-bold text-emerald-900 tabular-nums mt-1">
+                  {formatNumber(liveDataset.funnel.totalPaidOrders || grandTotals.paid)}
+                </div>
+                <p className="text-3xs text-emerald-700 mt-1">
+                  Order → Paid: <strong>{formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}</strong> · {formatCurrencyIDR(grandTotals.revenue)}
+                </p>
+              </div>
+
+              {/* Stage 4: Loss Sales / Ghosting */}
+              <div className="bg-rose-50/60 rounded-xl p-3.5 border border-rose-200/80">
+                <div className="flex items-center justify-between text-2xs font-semibold text-rose-800">
+                  <span>4. Loss Sales / Ghosting</span>
+                  <span className="text-3xs font-mono bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold">
+                    Loss {formatPercent(liveDataset.funnel.lossRatePct / 100, 1)}
+                  </span>
+                </div>
+                <div className="text-xl font-bold text-rose-900 tabular-nums mt-1">
+                  {formatNumber(liveDataset.funnel.lossSalesCount)}
+                </div>
+                <p className="text-3xs text-rose-700 mt-1">
+                  Unpaid: <strong>{liveDataset.funnel.totalUnpaidOpen}</strong> · Cancel: <strong>{liveDataset.funnel.totalCancelled}</strong> · Potensi hilang: {formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}
+                </p>
+              </div>
+            </div>
+          </section>
+
           {/* Source Performance Section with Sub-channels & Percentages */}
           <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
@@ -578,8 +701,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#7c3aed]" /> TikTok</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#d97706]" /> Story WA</span>
                 <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#475569]" /> Threads</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#1d4ed8]" /> Meta Ads</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-xs bg-[#a8a29e]" /> Tanpa Attribution</span>
               </div>
             </div>
 
@@ -722,6 +843,217 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             </section>
           </div>
         </div>
+      )}
+
+      {/* VIEW 1B: FOLLOW-UP UNPAID PIPELINE (SOP TRI: 3 JAM, 12 JAM, <24 JAM -> CANCEL) */}
+      {activeView === 'unpaid_sop' && (
+        <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-card space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-600" />
+                Antrean Follow-Up Unpaid · SOP Reminder Tri (3 Jam / 12 Jam / &lt;24 Jam → Cancel)
+              </h2>
+              <p className="text-2xs text-slate-500 mt-0.5">
+                Pantau umur pesanan Unpaid/Pending secara otomatis. Pesanan lewat 24 jam ditandai siap CANCEL sesuai SOP Team Dea.
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="text-3xs text-slate-500 block">Total Potensi Omzet Unpaid</span>
+              <strong className="text-sm font-bold text-amber-800 tabular-nums">
+                {formatCurrencyIDR(liveDataset.unpaidPipeline.totalPotentialRevenue)} ({liveDataset.unpaidPipeline.totalUnpaid} Order)
+              </strong>
+            </div>
+          </div>
+
+          {/* 4 SOP Stage Filter Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={() => setUnpaidStageFilter(unpaidStageFilter === 'under_3h' ? 'all' : 'under_3h')}
+              className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                unpaidStageFilter === 'under_3h'
+                  ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
+                  : 'bg-sky-50/40 border-sky-200/70 hover:bg-sky-50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-2xs font-bold text-sky-800">Tahap 1: &lt; 3 Jam</span>
+                <span className="text-3xs font-mono px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">Follow-Up 1</span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {liveDataset.unpaidPipeline.under3hCount} Order
+              </div>
+              <p className="text-3xs text-slate-600 mt-0.5">Konfirmasi pesanan &amp; kirim rekening</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUnpaidStageFilter(unpaidStageFilter === '3h_to_12h' ? 'all' : '3h_to_12h')}
+              className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                unpaidStageFilter === '3h_to_12h'
+                  ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
+                  : 'bg-amber-50/40 border-amber-200/70 hover:bg-amber-50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-2xs font-bold text-amber-800">Tahap 2: 3 – 12 Jam</span>
+                <span className="text-3xs font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Follow-Up 2</span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {liveDataset.unpaidPipeline.between3And12hCount} Order
+              </div>
+              <p className="text-3xs text-slate-600 mt-0.5">Reminder transfer &amp; info stok aman</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUnpaidStageFilter(unpaidStageFilter === '12h_to_24h' ? 'all' : '12h_to_24h')}
+              className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                unpaidStageFilter === '12h_to_24h'
+                  ? 'bg-orange-50 border-orange-400 ring-2 ring-orange-200'
+                  : 'bg-orange-50/40 border-orange-200/70 hover:bg-orange-50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-2xs font-bold text-orange-800">Tahap 3: 12 – 24 Jam</span>
+                <span className="text-3xs font-mono px-1.5 py-0.5 rounded bg-orange-100 text-orange-800">Final Call</span>
+              </div>
+              <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                {liveDataset.unpaidPipeline.between12And24hCount} Order
+              </div>
+              <p className="text-3xs text-slate-600 mt-0.5">Peringatan terakhir sebelum 24 jam</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUnpaidStageFilter(unpaidStageFilter === 'over_24h_cancel' ? 'all' : 'over_24h_cancel')}
+              className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                unpaidStageFilter === 'over_24h_cancel'
+                  ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-200'
+                  : 'bg-rose-50/40 border-rose-200/70 hover:bg-rose-50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-2xs font-bold text-rose-800">Tahap 4: &gt; 24 Jam</span>
+                <span className="text-3xs font-mono px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">Siap CANCEL</span>
+              </div>
+              <div className="text-xl font-bold text-rose-900 mt-1 tabular-nums">
+                {liveDataset.unpaidPipeline.over24hCancelCount} Order
+              </div>
+              <p className="text-3xs text-rose-700 mt-0.5">Lewat batas 24 jam — rekomendasi cancel</p>
+            </button>
+          </div>
+
+          {unpaidStageFilter !== 'all' && (
+            <div className="flex items-center justify-between bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 text-2xs">
+              <span>Menampilkan filter tahap: <strong>{unpaidStageFilter.replace(/_/g, ' ')}</strong> ({filteredUnpaidItems.length} order)</span>
+              <button
+                type="button"
+                onClick={() => setUnpaidStageFilter('all')}
+                className="text-emerald-700 font-semibold underline cursor-pointer"
+              >
+                Tampilkan Semua Tahap
+              </button>
+            </div>
+          )}
+
+          {/* Unpaid Orders Table */}
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[420px]">
+            <table className="w-full text-left text-xs text-slate-700">
+              <thead className="bg-slate-50 sticky top-0 text-2xs uppercase tracking-wider text-slate-600 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">Order &amp; Campaign</th>
+                  <th className="py-2.5 px-3">Customer &amp; CS</th>
+                  <th className="py-2.5 px-3">Status SOP &amp; Umur</th>
+                  <th className="py-2.5 px-3 text-right">Nominal</th>
+                  <th className="py-2.5 px-3 text-center">Aksi Cepat (WA / WACommerce)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredUnpaidItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-400">
+                      Tidak ada pesanan Unpaid pada tahap filter ini.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUnpaidItems.slice(0, 50).map((item) => {
+                    const badgeColor =
+                      item.stage === 'under_3h'
+                        ? 'bg-sky-50 text-sky-800 border-sky-200'
+                        : item.stage === '3h_to_12h'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : item.stage === '12h_to_24h'
+                        ? 'bg-orange-50 text-orange-800 border-orange-200'
+                        : 'bg-rose-100 text-rose-900 border-rose-300';
+                    const ageLabel =
+                      item.ageHours < 1
+                        ? `${Math.round(item.ageHours * 60)} menit`
+                        : item.ageHours < 48
+                        ? `${item.ageHours.toFixed(1)} jam`
+                        : `${Math.floor(item.ageHours / 24)} hari`;
+
+                    return (
+                      <tr key={item.orderId} className="hover:bg-slate-50/80 transition">
+                        <td className="py-2.5 px-3">
+                          <div className="font-mono font-semibold text-slate-900 text-2xs">{item.orderId}</div>
+                          <div className="text-3xs text-emerald-700 font-medium truncate max-w-[200px]" title={item.campaignName}>
+                            {item.campaignName}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold text-slate-800">{item.customerName}</div>
+                          <div className="text-3xs text-slate-500 font-mono">
+                            {item.phone} · CS {item.handledBy}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-3xs font-bold border ${badgeColor}`}>
+                            {item.stage === 'over_24h_cancel' && <AlertTriangle className="w-3 h-3" />}
+                            {item.stageLabel}
+                          </span>
+                          <div className="text-3xs text-slate-500 mt-0.5">
+                            Umur: <strong>{ageLabel}</strong> — {item.recommendedAction}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold text-slate-900 tabular-nums">
+                          {formatCurrencyIDR(item.amount)}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            {item.whatsappUrl && (
+                              <a
+                                href={item.whatsappUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-3xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition"
+                                title="Kirim pesan reminder otomatis sesuai SOP jam via WhatsApp"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                <span>Follow-Up WA</span>
+                              </a>
+                            )}
+                            <a
+                              href={item.wacommerceChatUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-3xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition"
+                              title="Buka inbox chat customer ini langsung di WACommerce"
+                            >
+                              <span>WACommerce</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {/* VIEW 2: TRAFFIC DAY BY DAY (REQ TRI) */}
@@ -1175,13 +1507,17 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
               <option value="StoryWA">
                 Story WA ({periodCampaigns.filter((r) => r.subChannel === 'StoryWA').length})
               </option>
-              <option value="MetaAds">
-                Meta Ads ({periodCampaigns.filter((r) => r.subChannel === 'MetaAds').length})
-              </option>
-              <option value="TanpaAttribution">
-                Tanpa Attribution ({periodCampaigns.filter((r) => r.subChannel === 'TanpaAttribution').length})
-              </option>
             </select>
+          </div>
+        </div>
+
+        {/* Keterangan Transparansi Data WACommerce vs Dashboard (Poin 4 & 7 Meeting Team Dea) */}
+        <div className="mb-3.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-2xs text-slate-600">
+          <div className="flex items-start gap-2">
+            <Info className="w-4 h-4 text-[#127a60] shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-slate-800">Keterangan Sinkronisasi WACommerce:</strong> Data ditarik live dari server WACommerce (Gross, cutoff 23:59 WIB). Baris <em>Meta Ads</em> ({liveDataset.excludedNote.metaAdsCount} order) dan <em>Tanpa Attribution</em> ({liveDataset.excludedNote.tanpaAttrCount} order) disembunyikan dari tabel ini sesuai SOP agar fokus pada campaign resmi. Selisih tipis 1–2 order dengan layar atribusi WACommerce wajar terjadi karena perbedaan cutoff tanggal klik bot vs tanggal pembuatan invoice CS.
+            </div>
           </div>
         </div>
 

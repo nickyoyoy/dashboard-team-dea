@@ -21,6 +21,7 @@ export const App: React.FC = () => {
 
   // CRM Live Data (WACOMMERCE REST API)
   const [crmOrders, setCrmOrders] = useState<WacommerceOrderRecord[]>([]);
+  const [crmInboundChats, setCrmInboundChats] = useState<number | undefined>(undefined);
   const [crmMonth, setCrmMonth] = useState<string>('2026-09');
   const [crmSource, setCrmSource] = useState<'live' | 'snapshot'>('snapshot');
   const [crmSyncedAt, setCrmSyncedAt] = useState<string>('');
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
     try {
       const res = await fetchWacommerceOrders(forceLive);
       setCrmOrders(res.orders);
+      setCrmInboundChats(res.totalChatsInbound);
       setCrmSource(res.source);
       setCrmSyncedAt(res.syncedAt);
     } catch (err) {
@@ -130,6 +132,7 @@ export const App: React.FC = () => {
           <CustomerHappinessModule
             summary={mockCustomerHappinessSummary}
             orders={crmOrders}
+            inboundChatsTotal={crmInboundChats}
             dataSource={crmSource}
             syncedAt={crmSyncedAt}
             isSyncing={isCrmSyncing}

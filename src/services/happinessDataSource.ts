@@ -7,11 +7,67 @@ import {
   AfterSalesPackageTicket,
 } from '../data/customerHappinessData';
 
+export type UnpaidUrgencyStage =
+  | 'under_3h'
+  | '3h_to_12h'
+  | '12h_to_24h'
+  | 'over_24h_cancel';
+
+export interface UnpaidFollowUpItem {
+  orderId: string;
+  customerName: string;
+  phone: string;
+  campaignName: string;
+  handledBy: string;
+  amount: number;
+  createdAt: string;
+  ageHours: number;
+  stage: UnpaidUrgencyStage;
+  stageLabel: string;
+  recommendedAction: string;
+  whatsappUrl: string;
+  wacommerceChatUrl: string;
+}
+
+export interface UnpaidPipelineSummary {
+  totalUnpaid: number;
+  totalPotentialRevenue: number;
+  under3hCount: number;
+  between3And12hCount: number;
+  between12And24hCount: number;
+  over24hCancelCount: number;
+  items: UnpaidFollowUpItem[];
+}
+
+export interface HappinessFunnelMetrics {
+  totalInboundLeads: number;
+  totalOrdersCreated: number;
+  totalPaidOrders: number;
+  totalUnpaidOpen: number;
+  totalCancelled: number;
+  lossSalesCount: number;
+  lossSalesRevenueEstimate: number;
+  chatToSalesPct: number;
+  orderToPaidPct: number;
+  lossRatePct: number;
+  isChatsLive: boolean;
+}
+
+export interface ExcludedAttributionNote {
+  metaAdsCount: number;
+  metaAdsRevenue: number;
+  tanpaAttrCount: number;
+  tanpaAttrRevenue: number;
+}
+
 export interface LiveHappinessDataset {
   isLiveAttributed: boolean;
   campaigns: HappinessCampaignRow[];
   dailyTraffic: HappinessDailyTraffic[];
   aftersales: AfterSalesSummary;
+  unpaidPipeline: UnpaidPipelineSummary;
+  funnel: HappinessFunnelMetrics;
+  excludedNote: ExcludedAttributionNote;
   availableDates: string[];
   novemberActuals: {
     revenue: number;
@@ -22,7 +78,7 @@ export interface LiveHappinessDataset {
 
 /**
  * Determine whether an order belongs to Customer Happiness (Organic / Retention / Community)
- * vs Paid Meta Ads, and classify its HappinessSubChannel.
+ * vs Paid Meta Ads or Untagged, and classify its HappinessSubChannel.
  */
 function classifyHappinessSubChannel(
   sourceChannel?: string,
@@ -56,21 +112,6 @@ function classifyHappinessSubChannel(
   return 'ScentplusClub';
 }
 
-const META_AUTO_LABEL = 'Meta Ads (auto - klik iklan)';
-const NO_ATTRIBUTION_LABEL = 'Tanpa attribution (organik / tidak terlacak)';
-
-function resolveCampaignLabel(
-  subChannel: HappinessSubChannel,
-  campaignName?: string
-): string {
-  const name = (campaignName || '').trim();
-  if (subChannel === 'TanpaAttribution') return NO_ATTRIBUTION_LABEL;
-  if (subChannel === 'MetaAds' && !name.toLowerCase().includes('ads first buyer')) {
-    return META_AUTO_LABEL;
-  }
-  return name || NO_ATTRIBUTION_LABEL;
-}
-
 /** Tanggal order dalam WIB (UTC+7), sama dengan tampilan WACommerce. */
 function getDateOnly(isoStr?: string): string {
   if (!isoStr || typeof isoStr !== 'string') return '';
@@ -82,6 +123,42 @@ function getDateOnly(isoStr?: string): string {
 function isOpenUnpaid(status?: string): boolean {
   const s = String(status || '').toUpperCase();
   return s === 'UNPAID' || s === 'PENDING';
+}
+
+function isCancelledStatus(status?: string): boolean {
+  const s = String(status || '').toUpperCase();
+  return s === 'CANCELLED' || s === 'CANCELED' || s === 'EXPIRED' || s === 'FAILED';
+}
+
+function normalizePhoneForWa(phone?: string): string {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) return '62' + digits.slice(1);
+  if (digits.startsWith('8')) return '62' + digits;
+  return digits;
+}
+
+function buildUnpaidFollowUpWaUrl(
+  phone: string,
+  customerName: string,
+  orderId: string,
+  stage: UnpaidUrgencyStage
+): string {
+  const cleanPhone = normalizePhoneForWa(phone);
+  if (!cleanPhone) return '';
+  const name = customerName || 'Kak';
+  let text = '';
+  if (stage === 'under_3h') {
+    text = `Halo Kak ${name}, terima kasih sudah order Scentplus (${orderId}). Pesanan Kakak sudah kami catat, silakan selesaikan pembayaran ya Kak agar bisa segera kami proses hari ini.`;
+  } else if (stage === '3h_to_12h') {
+    text = `Halo Kak ${name}, sekadar mengingatkan pesanan Scentplus (${orderId}) masih menunggu pembayaran. Stok varian pilihan Kakak masih aman, yuk selesaikan transaksi sebelum kehabisan.`;
+  } else if (stage === '12h_to_24h') {
+    text = `Halo Kak ${name}, pesanan Scentplus (${orderId}) akan segera melewati batas waktu 24 jam. Jika masih berkenan lanjut, mohon konfirmasi transfer sebelum otomatis dibatalkan ya Kak.`;
+  } else {
+    text = `Halo Kak ${name}, karena pesanan Scentplus (${orderId}) telah melewati batas 24 jam belum terbayar, pesanan akan kami cancel terlebih dahulu ya Kak. Jika masih ingin order, kabari kami kapan saja.`;
+  }
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
 }
 
 function formatShortUpdated(isoStr?: string): string {
@@ -97,38 +174,70 @@ function formatShortUpdated(isoStr?: string): string {
 }
 
 /**
- * Compute full Customer Happiness datasets (Campaigns, Daily Traffic, Aftersales)
+ * Compute full Customer Happiness datasets (Campaigns, Daily Traffic, Aftersales, Unpaid SOP, Funnel)
  * directly from live WACommerce API orders.
+ * NOTE (Hasil Meeting Team Dea): Meta Ads & TanpaAttribution dihapus dari tabel Customer Happiness.
  */
 export function computeHappinessFromOrders(
   allOrders: WacommerceOrderRecord[],
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  inboundChatsTotal?: number
 ): LiveHappinessDataset {
+  const emptyResult: LiveHappinessDataset = {
+    isLiveAttributed: false,
+    campaigns: [],
+    dailyTraffic: [],
+    aftersales: {
+      totalTickets: 0,
+      akanDikirimCount: 0,
+      sedangDikirimCount: 0,
+      sudahDiterimaCount: 0,
+      offeredPromoCount: 0,
+      upsellClosingCount: 0,
+      upsellConversionPct: 0,
+      totalUpsellRevenue: 0,
+      upsellAov: 0,
+      tickets: [],
+    },
+    unpaidPipeline: {
+      totalUnpaid: 0,
+      totalPotentialRevenue: 0,
+      under3hCount: 0,
+      between3And12hCount: 0,
+      between12And24hCount: 0,
+      over24hCancelCount: 0,
+      items: [],
+    },
+    funnel: {
+      totalInboundLeads: 0,
+      totalOrdersCreated: 0,
+      totalPaidOrders: 0,
+      totalUnpaidOpen: 0,
+      totalCancelled: 0,
+      lossSalesCount: 0,
+      lossSalesRevenueEstimate: 0,
+      chatToSalesPct: 0,
+      orderToPaidPct: 0,
+      lossRatePct: 0,
+      isChatsLive: false,
+    },
+    excludedNote: {
+      metaAdsCount: 0,
+      metaAdsRevenue: 0,
+      tanpaAttrCount: 0,
+      tanpaAttrRevenue: 0,
+    },
+    availableDates: [],
+    novemberActuals: { revenue: 0, chats: 0, campaignsCount: 0 },
+  };
+
   const hasLiveAttribution = allOrders.some(
     (o) => Boolean(o.campaignName) || Boolean(o.trackingNumber)
   );
 
   if (!hasLiveAttribution || allOrders.length === 0) {
-    return {
-      isLiveAttributed: false,
-      campaigns: [],
-      dailyTraffic: [],
-      aftersales: {
-        totalTickets: 0,
-        akanDikirimCount: 0,
-        sedangDikirimCount: 0,
-        sudahDiterimaCount: 0,
-        offeredPromoCount: 0,
-        upsellClosingCount: 0,
-        upsellConversionPct: 0,
-        totalUpsellRevenue: 0,
-        upsellAov: 0,
-        tickets: [],
-      },
-      availableDates: [],
-      novemberActuals: { revenue: 0, chats: 0, campaignsCount: 0 },
-    };
+    return emptyResult;
   }
 
   // Track repeat buyers globally across all PAID orders for After-Sales repeat/upsell attribution
@@ -156,7 +265,7 @@ export function computeHappinessFromOrders(
     return true;
   });
 
-  // 1. Campaign Aggregation (Non-Meta-Ads Organic & Retention)
+  // 1. Campaign Aggregation (HANYA Campaign Resmi Happiness — Hapus Meta Ads & TanpaAttribution)
   const campMap = new Map<
     string,
     {
@@ -203,15 +312,113 @@ export function computeHappinessFromOrders(
     }
   });
 
+  const excludedNote: ExcludedAttributionNote = {
+    metaAdsCount: 0,
+    metaAdsRevenue: 0,
+    tanpaAttrCount: 0,
+    tanpaAttrRevenue: 0,
+  };
+
+  // Funnel counters across Customer Happiness period orders
+  let totalOrdersCreated = 0;
+  let totalPaidOrders = 0;
+  let totalUnpaidOpen = 0;
+  let totalCancelled = 0;
+  let lossSalesRevenueEstimate = 0;
+
+  // Unpaid Follow-Up Pipeline (SOP Tri: 3j, 12j, <24j -> CANCEL)
+  const nowMs = Date.now();
+  const unpaidItems: UnpaidFollowUpItem[] = [];
+  let under3hCount = 0;
+  let between3And12hCount = 0;
+  let between12And24hCount = 0;
+  let over24hCancelCount = 0;
+  let unpaidPotentialRevenue = 0;
+
   periodOrders.forEach((o) => {
     const subChannel = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
-
-    const dStr = getDateOnly(o.createdAt);
     const isPaid = String(o.paymentStatus || '').toUpperCase() === 'PAID';
     const openUnpaid = isOpenUnpaid(o.paymentStatus);
-    // Revenue Gross (termasuk ongkir), sama dengan tampilan WACommerce
-    const netRev = isPaid ? Math.max(0, o.totalPayment || 0) : 0;
-    const campName = resolveCampaignLabel(subChannel, o.campaignName);
+    const isCancelled = isCancelledStatus(o.paymentStatus) || isCancelledStatus(o.orderStatus);
+    const grossRev = Math.max(0, o.totalPayment || 0);
+
+    // Track excluded MetaAds & TanpaAttribution separately for transparency note (Poin 4 & 7)
+    if (subChannel === 'MetaAds') {
+      excludedNote.metaAdsCount++;
+      if (isPaid) excludedNote.metaAdsRevenue += grossRev;
+      return;
+    }
+    if (subChannel === 'TanpaAttribution') {
+      excludedNote.tanpaAttrCount++;
+      if (isPaid) excludedNote.tanpaAttrRevenue += grossRev;
+      return;
+    }
+
+    const dStr = getDateOnly(o.createdAt);
+    const campName = (o.campaignName || '').trim();
+    if (!campName) return;
+
+    totalOrdersCreated++;
+    if (isPaid) {
+      totalPaidOrders++;
+    } else if (openUnpaid) {
+      totalUnpaidOpen++;
+      lossSalesRevenueEstimate += grossRev;
+
+      // Build Unpaid SOP Tri item
+      const createdMs = new Date(o.createdAt).getTime();
+      const ageHours = isNaN(createdMs) ? 25 : Math.max(0, (nowMs - createdMs) / (1000 * 60 * 60));
+      let stage: UnpaidUrgencyStage;
+      let stageLabel: string;
+      let recommendedAction: string;
+
+      if (ageHours < 3) {
+        stage = 'under_3h';
+        stageLabel = '< 3 Jam (Follow-Up 1)';
+        recommendedAction = 'Kirim konfirmasi pesanan & info rekening';
+        under3hCount++;
+      } else if (ageHours < 12) {
+        stage = '3h_to_12h';
+        stageLabel = '3–12 Jam (Follow-Up 2)';
+        recommendedAction = 'Reminder pembayaran & jaga stok varian';
+        between3And12hCount++;
+      } else if (ageHours < 24) {
+        stage = '12h_to_24h';
+        stageLabel = '12–24 Jam (Final Call)';
+        recommendedAction = 'Final reminder sebelum batas 24 jam';
+        between12And24hCount++;
+      } else {
+        stage = 'over_24h_cancel';
+        stageLabel = '> 24 Jam (Siap CANCEL)';
+        recommendedAction = 'Lewat 24 jam — bisa ubah status ke CANCEL';
+        over24hCancelCount++;
+      }
+
+      unpaidPotentialRevenue += grossRev;
+      const cleanPhone = normalizePhoneForWa(o.phone);
+      unpaidItems.push({
+        orderId: o.id,
+        customerName: o.customerName || 'Customer WA',
+        phone: o.phone || '-',
+        campaignName: campName,
+        handledBy: o.handledByName || 'CS',
+        amount: grossRev,
+        createdAt: o.createdAt,
+        ageHours,
+        stage,
+        stageLabel,
+        recommendedAction,
+        whatsappUrl: buildUnpaidFollowUpWaUrl(o.phone || '', o.customerName || 'Kak', o.id, stage),
+        wacommerceChatUrl: cleanPhone
+          ? `https://dashboard.wacommerce.id/chats?search=${cleanPhone}`
+          : 'https://dashboard.wacommerce.id/chats',
+      });
+    } else if (isCancelled) {
+      totalCancelled++;
+      lossSalesRevenueEstimate += grossRev;
+    }
+
+    const netRev = isPaid ? grossRev : 0;
 
     // Campaign map
     let cEntry = campMap.get(campName);
@@ -262,13 +469,27 @@ export function computeHappinessFromOrders(
     } else if (openUnpaid) {
       dEntry.leads++;
     }
-    if (o.campaignName) {
-      dEntry.topCampaignCounts.set(
-        o.campaignName,
-        (dEntry.topCampaignCounts.get(o.campaignName) || 0) + 1
-      );
-    }
+    dEntry.topCampaignCounts.set(
+      campName,
+      (dEntry.topCampaignCounts.get(campName) || 0) + 1
+    );
   });
+
+  // Sort unpaid items: most urgent / newest actionable first (< 24h prioritized, then > 24h)
+  unpaidItems.sort((a, b) => a.ageHours - b.ageHours);
+
+  // Funnel calculations (Poin 1: Chat/Leads masuk termasuk ghosting -> Sales & Loss Sales)
+  const isChatsLive = typeof inboundChatsTotal === 'number' && inboundChatsTotal >= totalOrdersCreated;
+  const totalInboundLeads = isChatsLive
+    ? inboundChatsTotal!
+    : totalOrdersCreated;
+  const lossSalesCount = Math.max(0, totalInboundLeads - totalPaidOrders);
+  const chatToSalesPct =
+    totalInboundLeads > 0 ? (totalPaidOrders / totalInboundLeads) * 100 : 0;
+  const orderToPaidPct =
+    totalOrdersCreated > 0 ? (totalPaidOrders / totalOrdersCreated) * 100 : 0;
+  const lossRatePct =
+    totalInboundLeads > 0 ? (lossSalesCount / totalInboundLeads) * 100 : 0;
 
   const campaigns: HappinessCampaignRow[] = Array.from(campMap.values())
     .sort((a, b) => b.revenue - a.revenue || b.totalInteractions - a.totalInteractions)
@@ -290,9 +511,8 @@ export function computeHappinessFromOrders(
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((d) => {
       const dayNum = parseInt(d.date.slice(8, 10), 10) || 1;
-      // Highlight days with strong spikes (>= 15 paid orders)
       let highlight: string | undefined;
-      if (d.paid >= 15) {
+      if (d.paid >= 10) {
         let topCamp = '';
         let topCount = 0;
         d.topCampaignCounts.forEach((cnt, name) => {
@@ -316,7 +536,6 @@ export function computeHappinessFromOrders(
     });
 
   // 3. After-Sales Pipeline Aggregation (PAID orders in period)
-  const nowMs = Date.now();
   const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 
   const paidOrdersInPeriod = periodOrders
@@ -411,6 +630,29 @@ export function computeHappinessFromOrders(
       upsellAov,
       tickets,
     },
+    unpaidPipeline: {
+      totalUnpaid: unpaidItems.length,
+      totalPotentialRevenue: unpaidPotentialRevenue,
+      under3hCount,
+      between3And12hCount,
+      between12And24hCount,
+      over24hCancelCount,
+      items: unpaidItems,
+    },
+    funnel: {
+      totalInboundLeads,
+      totalOrdersCreated,
+      totalPaidOrders,
+      totalUnpaidOpen,
+      totalCancelled,
+      lossSalesCount,
+      lossSalesRevenueEstimate,
+      chatToSalesPct,
+      orderToPaidPct,
+      lossRatePct,
+      isChatsLive,
+    },
+    excludedNote,
     availableDates,
     novemberActuals: {
       revenue: novRev,
