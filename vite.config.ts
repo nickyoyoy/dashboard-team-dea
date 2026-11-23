@@ -7,6 +7,55 @@ export default defineConfig({
     {
       name: 'wacommerce-proxy',
       configureServer(server) {
+        server.middlewares.use('/api/wacommerce/chats-summary', async (_req, res) => {
+          try {
+            const apiKey = process.env.VITE_CRM_API_KEY || '';
+            if (!apiKey) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ ok: false, error: 'VITE_CRM_API_KEY not configured' }));
+              return;
+            }
+            const fetchRes = await fetch('https://dashboard.wacommerce.id/api/public/v1/chats', {
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                Accept: 'application/json',
+              },
+            });
+            if (!fetchRes.ok) {
+              res.statusCode = fetchRes.status;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ ok: false, error: `Upstream HTTP ${fetchRes.status}` }));
+              return;
+            }
+            const json: any = await fetchRes.json();
+            const list = Array.isArray(json?.data) ? json.data : [];
+            const byDate: Record<string, { total: number; leadBaru: number; hotLead: number; waitingPayment: number; paid: number }> = {};
+            for (const c of list) {
+              if (!c || !c.updatedAt) continue;
+              const ms = typeof c.updatedAt === 'number' ? c.updatedAt : Date.parse(c.updatedAt);
+              if (isNaN(ms)) continue;
+              const dStr = new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 10);
+              if (!byDate[dStr]) {
+                byDate[dStr] = { total: 0, leadBaru: 0, hotLead: 0, waitingPayment: 0, paid: 0 };
+              }
+              byDate[dStr].total++;
+              const st = String(c.status || '').toUpperCase();
+              if (st.includes('PAID')) byDate[dStr].paid++;
+              else if (st === 'WAITING_PAYMENT') byDate[dStr].waitingPayment++;
+              else if (st === 'HOT_LEAD') byDate[dStr].hotLead++;
+              else byDate[dStr].leadBaru++;
+            }
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ ok: true, totalAllTime: list.length, byDate }));
+          } catch (err: unknown) {
+            res.statusCode = 502;
+            const message = err instanceof Error ? err.message : 'Failed to fetch chats summary';
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        });
+
         server.middlewares.use('/api/wacommerce', async (req, res) => {
           try {
             const subPath = (req.url || '/').replace(/^\//, '');

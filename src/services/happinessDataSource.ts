@@ -1,4 +1,4 @@
-import { WacommerceOrderRecord } from './crmDataSource';
+import { WacommerceOrderRecord, DailyChatSummary } from './crmDataSource';
 import {
   HappinessCampaignRow,
   HappinessDailyTraffic,
@@ -182,7 +182,7 @@ export function computeHappinessFromOrders(
   allOrders: WacommerceOrderRecord[],
   startDate?: string,
   endDate?: string,
-  inboundChatsTotal?: number
+  chatsByDate?: Record<string, DailyChatSummary>
 ): LiveHappinessDataset {
   const emptyResult: LiveHappinessDataset = {
     isLiveAttributed: false,
@@ -479,10 +479,19 @@ export function computeHappinessFromOrders(
   unpaidItems.sort((a, b) => a.ageHours - b.ageHours);
 
   // Funnel calculations (Poin 1: Chat/Leads masuk termasuk ghosting -> Sales & Loss Sales)
-  const isChatsLive = typeof inboundChatsTotal === 'number' && inboundChatsTotal >= totalOrdersCreated;
-  const totalInboundLeads = isChatsLive
-    ? inboundChatsTotal!
-    : totalOrdersCreated;
+  let periodChatsTotal = 0;
+  let hasChatsInPeriod = false;
+  if (chatsByDate) {
+    Object.entries(chatsByDate).forEach(([dStr, stats]) => {
+      if (startDate && dStr < startDate) return;
+      if (endDate && dStr > endDate) return;
+      periodChatsTotal += stats.total || 0;
+      hasChatsInPeriod = true;
+    });
+  }
+
+  const isChatsLive = hasChatsInPeriod && periodChatsTotal >= totalOrdersCreated;
+  const totalInboundLeads = isChatsLive ? periodChatsTotal : totalOrdersCreated;
   const lossSalesCount = Math.max(0, totalInboundLeads - totalPaidOrders);
   const chatToSalesPct =
     totalInboundLeads > 0 ? (totalPaidOrders / totalInboundLeads) * 100 : 0;

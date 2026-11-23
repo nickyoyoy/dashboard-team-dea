@@ -23,42 +23,39 @@ export interface WacommerceOrderRecord {
   orderStatus?: string;
 }
 
+export interface DailyChatSummary {
+  total: number;
+  leadBaru: number;
+  hotLead: number;
+  waitingPayment: number;
+  paid: number;
+}
+
 export interface CrmFetchResult {
   orders: WacommerceOrderRecord[];
   source: 'live' | 'snapshot';
   syncedAt: string;
-  totalChatsInbound?: number;
+  chatsByDate?: Record<string, DailyChatSummary>;
 }
 
 /**
- * Fetch total inbound chats/leads (including non-closing / ghosting) from WACommerce API.
- * Returns undefined if endpoint is unavailable or unauthorized.
+ * Fetch aggregated daily inbound chats/leads (including non-closing / ghosting)
+ * from WACommerce API via server-side aggregator (/api/wacommerce/chats-summary).
  */
-export async function fetchWacommerceInboundChatsCount(): Promise<number | undefined> {
-  const endpoints = [
-    '/api/wacommerce/leads/total',
-    '/api/wacommerce/chats?limit=1',
-  ];
-  for (const ep of endpoints) {
-    try {
-      const res = await fetch(`${ep}${ep.includes('?') ? '&' : '?'}_t=${Date.now()}`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const json = await res.json();
-      const total =
-        json?.total ??
-        json?.meta?.total ??
-        json?.pagination?.total ??
-        json?.data?.total ??
-        json?.data?.count ??
-        (typeof json?.data === 'number' ? json.data : undefined);
-      if (typeof total === 'number' && total > 0) {
-        return total;
-      }
-    } catch {
-      // Ignore and try next endpoint
+export async function fetchWacommerceChatsSummary(): Promise<
+  Record<string, DailyChatSummary> | undefined
+> {
+  try {
+    const res = await fetch(`/api/wacommerce/chats-summary?_t=${Date.now()}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return undefined;
+    const json = await res.json();
+    if (json?.ok && json?.byDate && typeof json.byDate === 'object') {
+      return json.byDate as Record<string, DailyChatSummary>;
     }
+  } catch {
+    // Graceful fallback if chats endpoint unavailable
   }
   return undefined;
 }
@@ -139,12 +136,12 @@ export async function fetchWacommerceOrders(
             o.shipment?.trackingNumber || o.shipping?.trackingNumber || '',
           orderStatus: String(o.status || ''),
         }));
-        const totalChatsInbound = await fetchWacommerceInboundChatsCount();
+        const chatsByDate = await fetchWacommerceChatsSummary();
         return {
           orders: cleaned,
           source: 'live',
           syncedAt,
-          totalChatsInbound,
+          chatsByDate,
         };
       }
     }

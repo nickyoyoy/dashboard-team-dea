@@ -8,6 +8,7 @@ import {
   fetchWacommerceOrders,
   computeCrmSummary,
   WacommerceOrderRecord,
+  DailyChatSummary,
 } from './services/crmDataSource';
 import { fetchCustomerProfiles } from './services/nocodbService';
 import { Header } from './components/Header';
@@ -21,7 +22,7 @@ export const App: React.FC = () => {
 
   // CRM Live Data (WACOMMERCE REST API)
   const [crmOrders, setCrmOrders] = useState<WacommerceOrderRecord[]>([]);
-  const [crmInboundChats, setCrmInboundChats] = useState<number | undefined>(undefined);
+  const [crmChatsByDate, setCrmChatsByDate] = useState<Record<string, DailyChatSummary> | undefined>(undefined);
   const [crmMonth, setCrmMonth] = useState<string>('2026-09');
   const [crmSource, setCrmSource] = useState<'live' | 'snapshot'>('snapshot');
   const [crmSyncedAt, setCrmSyncedAt] = useState<string>('');
@@ -39,7 +40,7 @@ export const App: React.FC = () => {
     try {
       const res = await fetchWacommerceOrders(forceLive);
       setCrmOrders(res.orders);
-      setCrmInboundChats(res.totalChatsInbound);
+      setCrmChatsByDate(res.chatsByDate);
       setCrmSource(res.source);
       setCrmSyncedAt(res.syncedAt);
     } catch (err) {
@@ -132,7 +133,7 @@ export const App: React.FC = () => {
           <CustomerHappinessModule
             summary={mockCustomerHappinessSummary}
             orders={crmOrders}
-            inboundChatsTotal={crmInboundChats}
+            chatsByDate={crmChatsByDate}
             dataSource={crmSource}
             syncedAt={crmSyncedAt}
             isSyncing={isCrmSyncing}

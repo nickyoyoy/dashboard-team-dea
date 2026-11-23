@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { CustomerHappinessSummary, DatePreset } from '../types';
-import { WacommerceOrderRecord } from '../services/crmDataSource';
+import { WacommerceOrderRecord, DailyChatSummary } from '../services/crmDataSource';
 import {
   computeHappinessFromOrders,
   UnpaidUrgencyStage,
@@ -44,7 +44,7 @@ import {
 interface CustomerHappinessModuleProps {
   summary?: CustomerHappinessSummary;
   orders?: WacommerceOrderRecord[];
-  inboundChatsTotal?: number;
+  chatsByDate?: Record<string, DailyChatSummary>;
   dataSource?: 'live' | 'snapshot';
   syncedAt?: string;
   isSyncing?: boolean;
@@ -57,7 +57,7 @@ type ViewMode = 'overview' | 'unpaid_sop' | 'daily' | 'aftersales' | 'rubric';
 
 export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = ({
   orders = [],
-  inboundChatsTotal,
+  chatsByDate,
   dataSource = 'snapshot',
   syncedAt = '',
   isSyncing = false,
@@ -84,10 +84,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
     setSelectedCampaignId(null);
   };
 
-  // Compute live datasets directly from WACommerce API orders
+  // Compute live datasets directly from WACommerce API orders + chats summary
   const liveDataset = useMemo(() => {
-    return computeHappinessFromOrders(orders, startDate, endDate, inboundChatsTotal);
-  }, [orders, startDate, endDate, inboundChatsTotal]);
+    return computeHappinessFromOrders(orders, startDate, endDate, chatsByDate);
+  }, [orders, startDate, endDate, chatsByDate]);
 
   const filteredUnpaidItems = useMemo(() => {
     if (unpaidStageFilter === 'all') return liveDataset.unpaidPipeline.items;
@@ -462,20 +462,22 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
           </div>
         </div>
 
-        {/* Stat 3: Order Masuk */}
+        {/* Stat 3: Total Chat / Leads Masuk (Termasuk Ghosting & Non-Closing) */}
         <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Order Masuk</span>
+            <span className="text-2xs font-semibold text-slate-500 truncate">Chat / Leads Masuk</span>
             <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <MessagesSquare className="w-3.5 h-3.5" />
             </div>
           </div>
           <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
-            {formatNumber(grandTotals.chats)}
+            {formatNumber(liveDataset.funnel.totalInboundLeads || grandTotals.chats)}
           </div>
           <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
-            <span>Status:</span>
-            <span className="font-semibold text-slate-700">Paid + Unpaid WA</span>
+            <span>Order CS / Loss:</span>
+            <span className="font-semibold text-slate-700">
+              {formatNumber(grandTotals.chats)} / <span className="text-rose-700">{formatNumber(liveDataset.funnel.lossSalesCount)}</span>
+            </span>
           </div>
         </div>
 
