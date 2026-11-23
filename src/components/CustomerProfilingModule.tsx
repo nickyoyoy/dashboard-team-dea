@@ -69,6 +69,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
   const [bcVariant, setBcVariant] = useState<string>('all');
   const [bcProvinsi, setBcProvinsi] = useState<string>('all');
+  const [bcTier, setBcTier] = useState<string>('all');
   const [bcSearch, setBcSearch] = useState<string>('');
   const [broadcastTemplate, setBroadcastTemplate] = useState(
     'Halo Kak {nama}, terima kasih sudah pernah order parfum Scentplus varian {varian}! Spesial bulan ini ada promo eksklusif buat Kakak. Boleh saya kirimkan katalog promonya Kak?'
@@ -259,12 +260,25 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
       .replace(/\{provinsi\}/gi, customer.provinsi || customer.kota || '');
   };
 
+  const getTierLabelText = (qty: number): string => {
+    if (qty >= 5) return 'Top Spender';
+    if (qty >= 3) return 'High Spender';
+    if (qty === 2) return 'Repeat Buyer';
+    return 'New Buyer';
+  };
+
   // Daftar kandidat yang cocok dengan Matriks Filter di dalam Modal Broadcast
   const modalFilteredCandidates = useMemo(() => {
     return records.filter((r) => {
       if (!normalizePhoneForWa(r.kontak)) return false;
       if (bcVariant !== 'all' && r.varianFavorit !== bcVariant) return false;
       if (bcProvinsi !== 'all' && r.provinsi !== bcProvinsi) return false;
+      if (bcTier !== 'all') {
+        if (bcTier === 'top' && r.totalBelanjaQty < 5) return false;
+        if (bcTier === 'high' && (r.totalBelanjaQty < 3 || r.totalBelanjaQty >= 5)) return false;
+        if (bcTier === 'repeat' && r.totalBelanjaQty !== 2) return false;
+        if (bcTier === 'new' && r.totalBelanjaQty !== 1) return false;
+      }
       if (bcSearch.trim()) {
         const q = bcSearch.toLowerCase();
         const match =
@@ -277,7 +291,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
       }
       return true;
     });
-  }, [records, bcVariant, bcProvinsi, bcSearch]);
+  }, [records, bcVariant, bcProvinsi, bcTier, bcSearch]);
 
   // Target final untuk tombol luar (tabel utama)
   const broadcastTargets = useMemo(() => {
@@ -298,6 +312,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   const handleOpenBroadcastModal = () => {
     setBcVariant(selectedVariant);
     setBcProvinsi(selectedProvinsi);
+    setBcTier(selectedTier);
     setBcSearch(searchTerm);
     setIsBroadcastModalOpen(true);
   };
@@ -342,11 +357,13 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
   };
 
   const handleExportBroadcastCsv = () => {
-    const headers = ['name', 'phone', 'varian_favorit', 'provinsi', 'kota', 'pesan_promo'];
+    const headers = ['name', 'phone', 'tier_belanja', 'total_botol', 'varian_favorit', 'provinsi', 'kota', 'pesan_promo'];
     const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
     const rows = activeModalBroadcastTargets.map((c) => [
       escapeCsv(c.nama),
       escapeCsv(normalizePhoneForWa(c.kontak)),
+      escapeCsv(getTierLabelText(c.totalBelanjaQty)),
+      escapeCsv(String(c.totalBelanjaQty || 0)),
       escapeCsv(c.varianFavorit),
       escapeCsv(c.provinsi || ''),
       escapeCsv(c.kota || ''),
@@ -1124,7 +1141,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                   Broadcast Promo Matriks ({activeModalBroadcastTargets.length} Target Aktif)
                 </h3>
                 <p className="text-2xs text-slate-500 mt-0.5">
-                  Saring target berdasarkan <strong>Varian Parfum</strong>, <strong>Provinsi</strong>, <strong>Nama</strong>, atau <strong>centang manual</strong> di bawah.
+                  Saring target berdasarkan <strong>Varian Parfum</strong>, <strong>Provinsi</strong>, <strong>Tier Belanja</strong>, <strong>Nama</strong>, atau <strong>centang manual</strong> di bawah.
                 </p>
               </div>
               <button
@@ -1153,12 +1170,13 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                     <span className="text-emerald-700 font-semibold">
                       Dipilih Manual: <strong>{selectedIds.size}</strong>
                     </span>
-                    {(bcVariant !== 'all' || bcProvinsi !== 'all' || bcSearch.trim()) && (
+                    {(bcVariant !== 'all' || bcProvinsi !== 'all' || bcTier !== 'all' || bcSearch.trim()) && (
                       <button
                         type="button"
                         onClick={() => {
                           setBcVariant('all');
                           setBcProvinsi('all');
+                          setBcTier('all');
                           setBcSearch('');
                         }}
                         className="text-slate-600 hover:text-slate-900 underline font-semibold cursor-pointer ml-1"
@@ -1169,7 +1187,7 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {/* Filter Varian Parfum */}
                   <div>
                     <label htmlFor="bc-variant-filter" className="block text-3xs font-semibold text-slate-600 mb-1">
@@ -1210,10 +1228,29 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                     </select>
                   </div>
 
+                  {/* Filter Tier Belanja */}
+                  <div>
+                    <label htmlFor="bc-tier-filter" className="block text-3xs font-semibold text-slate-600 mb-1">
+                      Tier Belanja
+                    </label>
+                    <select
+                      id="bc-tier-filter"
+                      value={bcTier}
+                      onChange={(e) => setBcTier(e.target.value)}
+                      className="w-full py-1.5 px-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#127a60] cursor-pointer"
+                    >
+                      <option value="all">Semua Tier</option>
+                      <option value="top">Top Spender (≥5 Botol)</option>
+                      <option value="high">High Spender (3–4 Botol)</option>
+                      <option value="repeat">Repeat Buyer (2 Botol)</option>
+                      <option value="new">New Buyer (1 Botol)</option>
+                    </select>
+                  </div>
+
                   {/* Cari Nama / No WA */}
                   <div>
                     <label htmlFor="bc-search-input" className="block text-3xs font-semibold text-slate-600 mb-1">
-                      Cari Nama / No WA / Kota
+                      Cari Nama / No WA
                     </label>
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1373,6 +1410,9 @@ export const CustomerProfilingModule: React.FC<CustomerProfilingModuleProps> = (
                             <div className="min-w-0">
                               <div className="font-semibold text-slate-800 truncate flex items-center gap-1.5">
                                 <span className="truncate">{c.nama}</span>
+                                <span className="text-3xs font-bold px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                                  {getTierLabelText(c.totalBelanjaQty)} ({c.totalBelanjaQty} btl)
+                                </span>
                                 <span className="text-3xs font-normal px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
                                   {c.varianFavorit}
                                 </span>
