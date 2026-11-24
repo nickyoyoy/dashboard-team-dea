@@ -128,6 +128,18 @@ export default defineConfig({
             res.end(JSON.stringify({ ok: false, error: message }));
           }
         });
+
+        server.middlewares.use('/api/nocodb/marketplace', async (req, res) => {
+          try {
+            const { default: handler } = await import('./api/nocodb/marketplace.js');
+            await handler(req, res);
+          } catch (err: unknown) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            const message = err instanceof Error ? err.message : 'Failed to query NocoDB Master Database';
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        });
       },
     },
   ],

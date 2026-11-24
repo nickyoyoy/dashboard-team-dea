@@ -1,6 +1,6 @@
 import React from 'react';
 import { TeamDeaTab } from '../types';
-import { HeartHandshake, Users, Sparkles } from 'lucide-react';
+import { HeartHandshake, Users, Sparkles, Database } from 'lucide-react';
 
 interface NavigationTabsProps {
   activeTab: TeamDeaTab;
@@ -21,6 +21,13 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       label: 'E-Commerce (TikTok Profiling)',
       icon: Sparkles,
       activeIconColor: 'text-violet-600',
+    },
+    {
+      id: 'master-database' as TeamDeaTab,
+      label: 'Master Database (252K)',
+      icon: Database,
+      badge: '2024–25',
+      activeIconColor: 'text-[#127a60]',
     },
     {
       id: 'crm-cs' as TeamDeaTab,

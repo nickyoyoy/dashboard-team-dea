@@ -2,7 +2,12 @@
  * Type definitions for SCENTPLUS Team Dea Dashboard (Customer Happiness & CRM CS)
  */
 
-export type TeamDeaTab = 'omnichannel' | 'customer-profiling' | 'crm-cs' | 'customer-happiness';
+export type TeamDeaTab =
+  | 'omnichannel'
+  | 'customer-profiling'
+  | 'master-database'
+  | 'crm-cs'
+  | 'customer-happiness';
 
 export type ChannelFilter = 'all' | 'wacommerce' | 'ecommerce';
 

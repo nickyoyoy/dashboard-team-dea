@@ -1,0 +1,221 @@
+export interface MarketplaceCustomerRecord {
+  id: number;
+  nama: string;
+  kontak: string;
+  provinsi: string;
+  totalOrder: number;
+  totalQty: number;
+  totalBelanjaRp: number;
+  produkFavorit: string;
+  sumberMarketplace: string;
+  tahunAktif: string;
+  orderPertama: string;
+  terakhirBelanja: string;
+}
+
+export type TahunFilter = 'all' | 'loyal' | '2025' | '2025_only' | '2024_only';
+export type TierFilter = 'all' | 'top' | 'high' | 'mid' | 'repeat' | 'regular';
+export type SortOption =
+  | '-Total Belanja Rp'
+  | '-Total Order'
+  | '-Terakhir Belanja'
+  | 'Terakhir Belanja'
+  | 'Nama Customer';
+
+export interface MarketplaceQueryParams {
+  page: number;
+  pageSize: number;
+  sort: SortOption;
+  tahun: TahunFilter;
+  tier: TierFilter;
+  marketplace: string;
+  provinsi: string;
+  varian: string;
+  q: string;
+}
+
+export interface MarketplaceQueryResult {
+  records: MarketplaceCustomerRecord[];
+  totalRows: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+  syncedAt: string;
+}
+
+interface RawMarketplaceRow {
+  Id: number;
+  ['Nama Customer']?: string;
+  ['Kontak WhatsApp']?: string;
+  ['Provinsi']?: string;
+  ['Total Order']?: number | string;
+  ['Total Qty']?: number | string;
+  ['Total Belanja Rp']?: number | string;
+  ['Produk Favorit']?: string;
+  ['Sumber Marketplace']?: string;
+  ['Tahun Aktif']?: string;
+  ['Order Pertama']?: string;
+  ['Terakhir Belanja']?: string;
+}
+
+export const MASTER_DB_STATS = {
+  totalUniqueCustomers: 252315,
+  topSpenders: 101,
+  highSpenders: 186,
+  midSpenders: 3824,
+  loyalMultiYear: 2905,
+  active2025: 22631,
+  winBack2024: 229684,
+};
+
+export const INDONESIA_PROVINCES = [
+  'DKI JAKARTA',
+  'JAWA BARAT',
+  'BANTEN',
+  'JAWA TENGAH',
+  'DI YOGYAKARTA',
+  'JAWA TIMUR',
+  'BALI',
+  'SUMATERA UTARA',
+  'SUMATERA BARAT',
+  'SUMATERA SELATAN',
+  'RIAU',
+  'KEPULAUAN RIAU',
+  'JAMBI',
+  'BENGKULU',
+  'LAMPUNG',
+  'KEPULAUAN BANGKA BELITUNG',
+  'ACEH',
+  'KALIMANTAN BARAT',
+  'KALIMANTAN TENGAH',
+  'KALIMANTAN SELATAN',
+  'KALIMANTAN TIMUR',
+  'KALIMANTAN UTARA',
+  'SULAWESI SELATAN',
+  'SULAWESI UTARA',
+  'SULAWESI TENGAH',
+  'SULAWESI TENGGARA',
+  'SULAWESI BARAT',
+  'GORONTALO',
+  'NUSA TENGGARA BARAT',
+  'NUSA TENGGARA TIMUR',
+  'MALUKU',
+  'MALUKU UTARA',
+  'PAPUA',
+];
+
+export const POPULAR_VARIANTS = [
+  { value: 'HRNY', label: 'H12NY / HRNY Series' },
+  { value: 'PRO-PLAYER', label: 'Pro Player Series' },
+  { value: 'DOM', label: 'Dominance (DOM)' },
+  { value: 'ELITE', label: 'Elite Series' },
+  { value: 'MR-CRUSH', label: 'Mr Crush Series' },
+  { value: '925', label: '925 Series' },
+  { value: 'STAY', label: 'Staycation / Stay' },
+  { value: 'TKYO', label: 'Tokyo Series' },
+  { value: 'SID-EFF', label: 'Side Effect' },
+];
+
+export const MARKETPLACE_OPTIONS = ['Shopee', 'TikTok', 'Tokopedia', 'Lazada', 'Shopify'];
+
+function mapRow(r: RawMarketplaceRow): MarketplaceCustomerRecord {
+  return {
+    id: r.Id,
+    nama: (r['Nama Customer'] || '-').trim(),
+    kontak: (r['Kontak WhatsApp'] || '').trim(),
+    provinsi: (r['Provinsi'] || '').trim(),
+    totalOrder: Number(r['Total Order']) || 0,
+    totalQty: Number(r['Total Qty']) || 0,
+    totalBelanjaRp: Number(r['Total Belanja Rp']) || 0,
+    produkFavorit: (r['Produk Favorit'] || '').trim(),
+    sumberMarketplace: (r['Sumber Marketplace'] || '').trim(),
+    tahunAktif: (r['Tahun Aktif'] || '').trim(),
+    orderPertama: (r['Order Pertama'] || '').trim(),
+    terakhirBelanja: (r['Terakhir Belanja'] || '').trim(),
+  };
+}
+
+export async function queryMarketplaceCustomers(
+  params: MarketplaceQueryParams,
+  signal?: AbortSignal
+): Promise<MarketplaceQueryResult> {
+  const qs = new URLSearchParams();
+  qs.set('limit', String(params.pageSize));
+  qs.set('offset', String(params.page * params.pageSize));
+  qs.set('sort', params.sort);
+  if (params.tahun !== 'all') qs.set('tahun', params.tahun);
+  if (params.tier !== 'all') qs.set('tier', params.tier);
+  if (params.marketplace !== 'all') qs.set('marketplace', params.marketplace);
+  if (params.provinsi !== 'all') qs.set('provinsi', params.provinsi);
+  if (params.varian.trim() && params.varian !== 'all') qs.set('varian', params.varian.trim());
+  if (params.q.trim()) qs.set('q', params.q.trim());
+
+  const res = await fetch(`/api/nocodb/marketplace?${qs.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!res.ok) {
+    throw new Error(`Master Database API error (HTTP ${res.status})`);
+  }
+
+  const data = await res.json();
+  const list: RawMarketplaceRow[] = Array.isArray(data.list) ? data.list : [];
+  const totalRows: number =
+    typeof data.pageInfo?.totalRows === 'number' ? data.pageInfo.totalRows : list.length;
+
+  return {
+    records: list.map(mapRow),
+    totalRows,
+    isFirstPage: Boolean(data.pageInfo?.isFirstPage ?? params.page === 0),
+    isLastPage: Boolean(
+      data.pageInfo?.isLastPage ?? (params.page + 1) * params.pageSize >= totalRows
+    ),
+    syncedAt: new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+  };
+}
+
+export function getSpendTierBadge(spend: number, orders: number): {
+  label: string;
+  className: string;
+} {
+  if (spend >= 5000000) {
+    return {
+      label: 'Top Spender',
+      className: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  if (spend >= 3000000) {
+    return {
+      label: 'High Spender',
+      className: 'bg-violet-50 text-violet-700 border-violet-200',
+    };
+  }
+  if (spend >= 1000000) {
+    return {
+      label: 'Mid Spender',
+      className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    };
+  }
+  if (orders >= 2) {
+    return {
+      label: 'Repeat Buyer',
+      className: 'bg-sky-50 text-sky-700 border-sky-200',
+    };
+  }
+  return {
+    label: 'Regular',
+    className: 'bg-slate-100 text-slate-600 border-slate-200',
+  };
+}
+
+export function buildWaBroadcastLink(rec: MarketplaceCustomerRecord): string {
+  const firstName = rec.nama.split(' ')[0] || 'Kak';
+  const prodText = rec.produkFavorit ? ` varian *${rec.produkFavorit}*` : '';
+  const msg = `Halo Kak ${firstName}, terima kasih sudah pernah order Scentplus${prodText}! Khusus untuk pelanggan setia kami, ada promo spesial & bundling terbaru minggu ini. Boleh kami kirimkan katalog promonya, Kak?`;
+  return `https://wa.me/${rec.kontak}?text=${encodeURIComponent(msg)}`;
+}

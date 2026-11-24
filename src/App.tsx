@@ -16,6 +16,7 @@ import { NavigationTabs } from './components/NavigationTabs';
 import { CustomerHappinessModule } from './components/CustomerHappinessModule';
 import { CrmModule } from './components/CrmModule';
 import { CustomerProfilingModule } from './components/CustomerProfilingModule';
+import { MasterDatabaseModule } from './components/MasterDatabaseModule';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TeamDeaTab>('customer-profiling');
@@ -110,6 +111,8 @@ export const App: React.FC = () => {
             onRecordStatusChange={handleRecordStatusChange}
           />
         )}
+
+        {activeTab === 'master-database' && <MasterDatabaseModule />}
 
         {activeTab === 'crm-cs' && (
           <CrmModule
