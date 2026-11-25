@@ -206,7 +206,7 @@ const ChatAvatar: React.FC<{ chatId: string; name: string; waId: string; sizeCla
     >
       <span>{getInitials(name, waId)}</span>
       <img
-        src={`/api/waha/avatar?chatId=${encodeURIComponent(chatId)}`}
+        src={`/api/waha/media?avatarChatId=${encodeURIComponent(chatId)}`}
         alt={name}
         loading="lazy"
         onError={() => setImgFailed(true)}

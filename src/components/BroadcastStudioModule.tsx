@@ -302,7 +302,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       );
       if (!hasDue) return;
       try {
-        const res = await fetch('/api/broadcast/run-due');
+        const res = await fetch('/api/broadcast/schedules?runDue=1');
         const json = await res.json();
         if (json.ok && json.executed > 0) {
           loadSchedules(true);
@@ -662,7 +662,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     if (runningScheduleId !== null) return;
     setRunningScheduleId(id);
     try {
-      const res = await fetch(`/api/broadcast/run-due?id=${id}`);
+      const res = await fetch(`/api/broadcast/schedules?runId=${id}`);
       const json = await res.json();
       if (json.ok) {
         setBatchStatusMsg({
