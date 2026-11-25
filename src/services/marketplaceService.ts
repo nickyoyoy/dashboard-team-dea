@@ -16,6 +16,7 @@ export interface MarketplaceCustomerRecord {
 export type TahunFilter =
   | 'all'
   | 'loyal'
+  | '2026'
   | '2025'
   | '2025_only'
   | '2024_only'
@@ -67,11 +68,12 @@ interface RawMarketplaceRow {
 }
 
 export const MASTER_DB_STATS = {
-  totalUniqueCustomers: 346730,
-  topSpenders: 101,
-  highSpenders: 188,
-  midSpenders: 3859,
-  loyalMultiYear: 8571,
+  totalUniqueCustomers: 348688,
+  topSpenders: 105,
+  highSpenders: 194,
+  midSpenders: 3952,
+  loyalMultiYear: 8980,
+  active2026: 2430,
   active2025: 22631,
   active2024: 232589,
   active2023: 89001,
@@ -129,7 +131,15 @@ export const POPULAR_VARIANTS = [
   { value: 'SID-EFF', label: 'Side Effect' },
 ];
 
-export const MARKETPLACE_OPTIONS = ['Shopee', 'TikTok', 'Tokopedia', 'Lazada', 'Website', 'Shopify'];
+export const MARKETPLACE_OPTIONS = [
+  'WA Commerce',
+  'Shopee',
+  'TikTok',
+  'Tokopedia',
+  'Lazada',
+  'Website',
+  'Shopify',
+];
 
 function mapRow(r: RawMarketplaceRow): MarketplaceCustomerRecord {
   return {

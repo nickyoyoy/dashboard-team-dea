@@ -18,6 +18,8 @@ function buildNocoWhere(params) {
     if (tahun === 'loyal') {
       // Multi-year loyal customers (bought in 2+ distinct years, e.g. "2023, 2024" or "2024, 2025")
       clauses.push(`(Tahun Aktif,like,%,%)`);
+    } else if (tahun === '2026') {
+      clauses.push(`(Tahun Aktif,like,%2026%)`);
     } else if (tahun === '2025') {
       clauses.push(`(Tahun Aktif,like,%2025%)`);
     } else if (tahun === '2025_only') {

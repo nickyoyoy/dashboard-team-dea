@@ -438,8 +438,9 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             }}
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
           >
-            <option value="all">Tahun Aktif: Semua (2022–2025 · 346.730)</option>
-            <option value="loyal">Loyal Lintas Tahun 2022–2025 (8.571)</option>
+            <option value="all">Tahun Aktif: Semua (2022–2026 · 348.688)</option>
+            <option value="2026">Aktif 2026 — WA Commerce (2.430)</option>
+            <option value="loyal">Loyal Lintas Tahun 2022–2026 (8.980)</option>
             <option value="2025">Aktif 2025 (22.631)</option>
             <option value="2025_only">Baru di 2025 Saja (19.726)</option>
             <option value="2024_only">Win-Back 2024 Saja (224.287)</option>
