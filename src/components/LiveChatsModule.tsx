@@ -20,6 +20,17 @@ import {
   WifiOff,
   LogOut,
   Smartphone,
+  Image as ImageIcon,
+  Paperclip,
+  Mic,
+  Square,
+  BarChart2,
+  FileText,
+  Download,
+  Film,
+  Plus,
+  Trash2,
+  Maximize2,
 } from 'lucide-react';
 import { LiveChatIntent, LiveChatQueueItem } from '../types';
 import { formatCurrencyIDR, formatNumber } from '../utils/formatters';
@@ -45,6 +56,12 @@ interface WahaChatItem {
   unreadCount: number;
 }
 
+interface WahaPoll {
+  name: string;
+  options: string[];
+  multipleAnswers?: boolean;
+}
+
 interface WahaMessage {
   id: string;
   direction: 'in' | 'out';
@@ -52,6 +69,21 @@ interface WahaMessage {
   timestamp: number;
   body: string;
   hasMedia?: boolean;
+  mediaUrl?: string | null;
+  mediaType?: 'image' | 'video' | 'audio' | 'document' | 'sticker' | null;
+  mimetype?: string | null;
+  filename?: string | null;
+  isPtt?: boolean;
+  poll?: WahaPoll | null;
+}
+
+interface PendingAttachment {
+  kind: 'image' | 'video' | 'file' | 'voice';
+  filename: string;
+  mimetype: string;
+  sizeBytes: number;
+  dataBase64: string;
+  previewUrl?: string;
 }
 
 interface MasterDbProfile {
@@ -67,6 +99,8 @@ interface MasterDbProfile {
 }
 
 type ChatFilter = 'ALL' | 'PERSONAL' | 'UNREAD' | 'GROUP';
+
+const MAX_UPLOAD_BYTES = 3.2 * 1024 * 1024; // Safe under Vercel 4.5MB JSON/base64 limit
 
 function getInitials(name: string, waId: string): string {
   const clean = (name || '').replace(/[^a-zA-Z0-9\s]/g, '').trim();
@@ -86,6 +120,36 @@ function formatTimeWIB(val: number | string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatTimer(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',').pop() || '' : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function withDownloadParam(url: string): string {
+  if (!url) return '';
+  return url.includes('?') ? `${url}&download=1` : `${url}?download=1`;
 }
 
 export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
@@ -116,6 +180,11 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
 
+  // Lightbox image preview
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; filename?: string } | null>(
+    null
+  );
+
   // Composer & Broadcast Queue state
   const [draftText, setDraftText] = useState<string>('');
   const [isSending, setIsSending] = useState<boolean>(false);
@@ -126,12 +195,40 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
   const [broadcastQueue, setBroadcastQueue] = useState<LiveChatQueueItem[]>([]);
   const [queueIdx, setQueueIdx] = useState<number>(0);
 
+  // Media attachment state
+  const [pendingAttachment, setPendingAttachment] = useState<PendingAttachment | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Poll composer state
+  const [showPollComposer, setShowPollComposer] = useState<boolean>(false);
+  const [pollQuestion, setPollQuestion] = useState<string>('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const [pollMultiAnswer, setPollMultiAnswer] = useState<boolean>(false);
+
+  // Voice Note recording state
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordingSec, setRecordingSec] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cancelRecordingRef = useRef<boolean>(false);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(searchInput.trim()), 300);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  // Cleanup preview object URL when attachment changes
+  useEffect(() => {
+    return () => {
+      if (pendingAttachment?.previewUrl) {
+        URL.revokeObjectURL(pendingAttachment.previewUrl);
+      }
+    };
+  }, [pendingAttachment]);
 
   // Poll WAHA session status (every 4s while waiting for QR scan)
   const fetchSession = useCallback(async () => {
@@ -219,12 +316,14 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
 
   const openChat = useCallback(
     async (chat: WahaChatItem, prefillDraft?: string, silent = false) => {
-      setSelectedChat(chat);
       if (!silent) {
+        setSelectedChat(chat);
         setIsLoadingDetail(true);
         setSendFeedback(null);
         setMessages([]);
         setMasterProfile(null);
+        setPendingAttachment(null);
+        setShowPollComposer(false);
       }
       if (prefillDraft !== undefined) {
         setDraftText(prefillDraft);
@@ -308,8 +407,294 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
     );
   };
 
+  // --- File Selection (Image / Video / Document) ---
+  const handleSelectFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    mode: 'media' | 'file'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setSendFeedback({
+        tone: 'rose',
+        text: `Ukuran file ${formatBytes(file.size)} terlalu besar. Maksimal 3,2 MB agar bisa dikirim lewat Live Chat.`,
+      });
+      return;
+    }
+
+    try {
+      const dataBase64 = await blobToBase64(file);
+      const mime = file.type || 'application/octet-stream';
+      let kind: PendingAttachment['kind'] = 'file';
+      if (mode === 'media') {
+        if (mime.startsWith('image/')) kind = 'image';
+        else if (mime.startsWith('video/')) kind = 'video';
+        else if (mime.startsWith('audio/')) kind = 'voice';
+        else kind = 'file';
+      } else if (mime.startsWith('audio/')) {
+        kind = 'voice';
+      }
+
+      const previewUrl =
+        kind === 'image' || kind === 'video' || kind === 'voice'
+          ? URL.createObjectURL(file)
+          : undefined;
+
+      setPendingAttachment({
+        kind,
+        filename: file.name,
+        mimetype: mime,
+        sizeBytes: file.size,
+        dataBase64,
+        previewUrl,
+      });
+      setShowPollComposer(false);
+      setSendFeedback(null);
+    } catch (err: unknown) {
+      setSendFeedback({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal membaca file lampiran',
+      });
+    }
+  };
+
+  // --- Voice Note Recording ---
+  const stopRecordingTimer = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+  };
+
+  const handleStartRecording = async () => {
+    if (!selectedChat || isRecording || isSending) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setSendFeedback({
+        tone: 'rose',
+        text: 'Browser tidak mendukung rekam mic. Kamu bisa upload file audio lewat tombol lampiran.',
+      });
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = MediaRecorder.isTypeSupported('audio/ogg; codecs=opus')
+        ? 'audio/ogg; codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm; codecs=opus')
+        ? 'audio/webm; codecs=opus'
+        : 'audio/webm';
+
+      const recorder = new MediaRecorder(stream, { mimeType: preferredMime });
+      audioChunksRef.current = [];
+      cancelRecordingRef.current = false;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        stopRecordingTimer();
+        setIsRecording(false);
+        setRecordingSec(0);
+
+        if (cancelRecordingRef.current || audioChunksRef.current.length === 0) {
+          return;
+        }
+
+        const blob = new Blob(audioChunksRef.current, { type: preferredMime });
+        if (blob.size > MAX_UPLOAD_BYTES) {
+          setSendFeedback({
+            tone: 'rose',
+            text: 'Rekaman suara melebihi 3,2 MB. Coba rekam lebih singkat ya.',
+          });
+          return;
+        }
+
+        const ext = preferredMime.includes('ogg') ? 'ogg' : 'webm';
+        const dataBase64 = await blobToBase64(blob);
+        const previewUrl = URL.createObjectURL(blob);
+
+        // Send voice note immediately
+        await sendVoiceNotePayload({
+          kind: 'voice',
+          filename: `voice-note-${Date.now()}.${ext}`,
+          mimetype: preferredMime,
+          sizeBytes: blob.size,
+          dataBase64,
+          previewUrl,
+        });
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setRecordingSec(0);
+      setShowPollComposer(false);
+      setSendFeedback(null);
+
+      recordTimerRef.current = setInterval(() => {
+        setRecordingSec((s) => s + 1);
+      }, 1000);
+    } catch {
+      setSendFeedback({
+        tone: 'rose',
+        text: 'Izin mikrofon ditolak browser. Aktifkan izin mic di ikon gembok address bar.',
+      });
+    }
+  };
+
+  const handleStopRecording = (cancel = false) => {
+    cancelRecordingRef.current = cancel;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    } else {
+      stopRecordingTimer();
+      setIsRecording(false);
+      setRecordingSec(0);
+    }
+  };
+
+  const sendVoiceNotePayload = async (att: PendingAttachment) => {
+    if (!selectedChat) return;
+    setIsSending(true);
+    setSendFeedback(null);
+    try {
+      const res = await fetch('/api/waha/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'voice',
+          chatId: selectedChat.chatId,
+          waId: selectedChat.waId,
+          file: {
+            mimetype: att.mimetype,
+            filename: att.filename,
+            data: att.dataBase64,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setSendFeedback({
+          tone: 'rose',
+          text: json.error || `Gagal mengirim voice note (HTTP ${res.status})`,
+        });
+        return;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `sent-vn-${Date.now()}`,
+          direction: 'out',
+          createdAt: new Date().toISOString(),
+          timestamp: Date.now(),
+          body: '',
+          hasMedia: true,
+          mediaType: 'audio',
+          mediaUrl: att.previewUrl || null,
+          mimetype: att.mimetype,
+          filename: att.filename,
+          isPtt: true,
+        },
+      ]);
+      setSendFeedback({ tone: 'emerald', text: 'Voice note terkirim via WA Business Tri!' });
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        openChat(selectedChat, undefined, true);
+      }, 800);
+    } catch (err: unknown) {
+      setSendFeedback({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal mengirim voice note',
+      });
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  // --- Send Poll ---
+  const handleSendPoll = async () => {
+    if (!selectedChat || isSending) return;
+    const cleanQ = pollQuestion.trim();
+    const cleanOpts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (!cleanQ || cleanOpts.length < 2) {
+      setSendFeedback({
+        tone: 'rose',
+        text: 'Isi pertanyaan polling dan minimal 2 pilihan jawaban.',
+      });
+      return;
+    }
+
+    setIsSending(true);
+    setSendFeedback(null);
+    try {
+      const res = await fetch('/api/waha/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'poll',
+          chatId: selectedChat.chatId,
+          waId: selectedChat.waId,
+          poll: {
+            name: cleanQ,
+            options: cleanOpts,
+            multipleAnswers: pollMultiAnswer,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setSendFeedback({
+          tone: 'rose',
+          text: json.error || `Gagal mengirim polling (HTTP ${res.status})`,
+        });
+        return;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `sent-poll-${Date.now()}`,
+          direction: 'out',
+          createdAt: new Date().toISOString(),
+          timestamp: Date.now(),
+          body: '',
+          poll: {
+            name: cleanQ,
+            options: cleanOpts,
+            multipleAnswers: pollMultiAnswer,
+          },
+        },
+      ]);
+      setPollQuestion('');
+      setPollOptions(['', '']);
+      setPollMultiAnswer(false);
+      setShowPollComposer(false);
+      setSendFeedback({ tone: 'emerald', text: 'Polling terkirim via WA Business Tri!' });
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+    } catch (err: unknown) {
+      setSendFeedback({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal mengirim polling',
+      });
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  // --- Send Text or Pending Attachment ---
   const handleSendMessage = async () => {
-    if (!selectedChat || !draftText.trim() || isSending) return;
+    if (!selectedChat || isSending) return;
+    if (!draftText.trim() && !pendingAttachment) return;
+
     if (session.status !== 'WORKING') {
       setSendFeedback({
         tone: 'rose',
@@ -321,16 +706,32 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
     setIsSending(true);
     setSendFeedback(null);
     const bodyToSend = draftText.trim();
+    const att = pendingAttachment;
 
     try {
+      const reqPayload = att
+        ? {
+            type: att.kind,
+            chatId: selectedChat.chatId,
+            waId: selectedChat.waId,
+            caption: bodyToSend,
+            file: {
+              mimetype: att.mimetype,
+              filename: att.filename,
+              data: att.dataBase64,
+            },
+          }
+        : {
+            type: 'text',
+            chatId: selectedChat.chatId,
+            waId: selectedChat.waId,
+            text: bodyToSend,
+          };
+
       const res = await fetch('/api/waha/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chatId: selectedChat.chatId,
-          waId: selectedChat.waId,
-          text: bodyToSend,
-        }),
+        body: JSON.stringify(reqPayload),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -349,12 +750,34 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
           createdAt: new Date().toISOString(),
           timestamp: Date.now(),
           body: bodyToSend,
+          hasMedia: Boolean(att),
+          mediaType: att
+            ? att.kind === 'file'
+              ? 'document'
+              : att.kind === 'voice'
+              ? 'audio'
+              : att.kind
+            : null,
+          mediaUrl: att?.previewUrl || null,
+          mimetype: att?.mimetype || null,
+          filename: att?.filename || null,
         },
       ]);
       setDraftText('');
+      setPendingAttachment(null);
       setSendFeedback({
         tone: 'emerald',
-        text: 'Terkirim via WhatsApp Business Tri!',
+        text: att
+          ? `${
+              att.kind === 'image'
+                ? 'Foto'
+                : att.kind === 'video'
+                ? 'Video'
+                : att.kind === 'voice'
+                ? 'Voice note'
+                : 'Dokumen'
+            } terkirim via WhatsApp Business Tri!`
+          : 'Terkirim via WhatsApp Business Tri!',
       });
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -461,398 +884,822 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
 
   // --- CONNECTED TWO-PANE LIVE INBOX (WA BUSINESS TRI) ---
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex h-[calc(100vh-110px)] min-h-[580px]">
-      {/* LEFT PANE: Chat List */}
-      <div
-        className={`w-full md:w-[330px] lg:w-[360px] border-r border-slate-200/80 flex flex-col shrink-0 bg-white ${
-          selectedChat ? 'hidden md:flex' : 'flex'
-        }`}
-      >
-        {/* Connection Status Header */}
-        <div className="px-3.5 py-2.5 bg-emerald-50/80 border-b border-emerald-200/70 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Wifi className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-2xs font-bold text-emerald-900 truncate">
-                WA Business Tri Aktif
-              </div>
-              <div className="text-3xs text-emerald-700 font-mono truncate">
-                {session.me?.pushName || session.me?.id?.split('@')[0] || 'Terhubung'}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => handleSessionAction('logout')}
-            disabled={isSessionActionLoading}
-            title="Putuskan koneksi / ganti nomor WA"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-3xs font-semibold transition shrink-0"
-          >
-            <LogOut className="w-3 h-3" />
-            <span>Putuskan</span>
-          </button>
-        </div>
+    <>
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex h-[calc(100vh-110px)] min-h-[580px]">
+        {/* Hidden File Inputs */}
+        <input
+          ref={mediaInputRef}
+          type="file"
+          accept="image/*,video/*"
+          onChange={(e) => handleSelectFile(e, 'media')}
+          className="hidden"
+        />
+        <input
+          ref={docInputRef}
+          type="file"
+          accept="*/*"
+          onChange={(e) => handleSelectFile(e, 'file')}
+          className="hidden"
+        />
 
-        {/* Search & Filter */}
-        <div className="p-3 border-b border-slate-100 space-y-2 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h2 className="font-bold text-sm text-slate-900">Chats WA Tri</h2>
-              <span className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-mono font-bold border border-emerald-200/80">
-                {formatNumber(visibleChats.length)}
-              </span>
+        {/* LEFT PANE: Chat List */}
+        <div
+          className={`w-full md:w-[330px] lg:w-[360px] border-r border-slate-200/80 flex flex-col shrink-0 bg-white min-h-0 overflow-hidden ${
+            selectedChat ? 'hidden md:flex' : 'flex'
+          }`}
+        >
+          {/* Connection Status Header */}
+          <div className="px-3.5 py-2.5 bg-emerald-50/80 border-b border-emerald-200/70 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Wifi className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-2xs font-bold text-emerald-900 truncate">
+                  WA Business Tri Aktif
+                </div>
+                <div className="text-3xs text-emerald-700 font-mono truncate">
+                  {session.me?.pushName || session.me?.id?.split('@')[0] || 'Terhubung'}
+                </div>
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => fetchChats(false)}
-              disabled={isLoadingList}
-              title="Refresh chat WA Tri"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-[#127a60] hover:bg-emerald-50 transition"
+              onClick={() => handleSessionAction('logout')}
+              disabled={isSessionActionLoading}
+              title="Putuskan koneksi / ganti nomor WA"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-3xs font-semibold transition shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
+              <LogOut className="w-3 h-3" />
+              <span>Putuskan</span>
             </button>
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cari nama atau nomor WA..."
-              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-            {(
-              [
-                { key: 'PERSONAL', label: 'Personal' },
-                { key: 'UNREAD', label: 'Belum Dibaca' },
-                { key: 'ALL', label: 'Semua' },
-                { key: 'GROUP', label: 'Grup' },
-              ] as { key: ChatFilter; label: string }[]
-            ).map((f) => (
+          {/* Search & Filter */}
+          <div className="p-3 border-b border-slate-100 space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-bold text-sm text-slate-900">Chats WA Tri</h2>
+                <span className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-mono font-bold border border-emerald-200/80">
+                  {formatNumber(visibleChats.length)}
+                </span>
+              </div>
               <button
-                key={f.key}
                 type="button"
-                onClick={() => setChatFilter(f.key)}
-                className={`px-2.5 py-1 rounded-lg text-3xs font-semibold whitespace-nowrap transition border ${
-                  chatFilter === f.key
-                    ? 'bg-[#127a60] text-white border-[#127a60]'
-                    : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
-                }`}
+                onClick={() => fetchChats(false)}
+                disabled={isLoadingList}
+                title="Refresh chat WA Tri"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-[#127a60] hover:bg-emerald-50 transition"
               >
-                {f.label}
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
               </button>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {/* Scrollable List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-          {listError && (
-            <div className="p-3 text-xs text-rose-600 bg-rose-50 flex items-center gap-2">
-              <WifiOff className="w-4 h-4 shrink-0" />
-              <span>{listError}</span>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari nama atau nomor WA..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+              />
             </div>
-          )}
 
-          {isLoadingList && chats.length === 0 ? (
-            <div className="p-4 space-y-3">
-              {Array.from({ length: 7 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3 animate-pulse">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 shrink-0" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3 bg-slate-100 rounded w-2/3" />
-                    <div className="h-2.5 bg-slate-100 rounded w-1/2" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : visibleChats.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
-              Belum ada chat di filter ini. Pesan baru dari HP Tri akan muncul otomatis di sini.
-            </div>
-          ) : (
-            visibleChats.map((c) => {
-              const isSelected = selectedChat?.chatId === c.chatId;
-              return (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+              {(
+                [
+                  { key: 'PERSONAL', label: 'Personal' },
+                  { key: 'UNREAD', label: 'Belum Dibaca' },
+                  { key: 'ALL', label: 'Semua' },
+                  { key: 'GROUP', label: 'Grup' },
+                ] as { key: ChatFilter; label: string }[]
+              ).map((f) => (
                 <button
-                  key={c.chatId}
+                  key={f.key}
                   type="button"
-                  onClick={() => openChat(c, '')}
-                  className={`w-full text-left p-3 flex items-start gap-3 transition ${
-                    isSelected
-                      ? 'bg-emerald-50/80 border-l-2 border-l-[#127a60]'
-                      : 'hover:bg-slate-50/90'
+                  onClick={() => setChatFilter(f.key)}
+                  className={`px-2.5 py-1 rounded-lg text-3xs font-semibold whitespace-nowrap transition border ${
+                    chatFilter === f.key
+                      ? 'bg-[#127a60] text-white border-[#127a60]'
+                      : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
                   }`}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                    {getInitials(c.name, c.waId)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-xs text-slate-900 truncate">
-                        {c.name}
-                      </span>
-                      <span className="text-3xs text-slate-400 whitespace-nowrap shrink-0">
-                        {formatTimeWIB(c.updatedAt)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <span className="text-2xs text-slate-500 truncate">
-                        {c.lastMessage || c.waId}
-                      </span>
-                      {c.unreadCount > 0 && (
-                        <span className="w-5 h-5 rounded-full bg-[#127a60] text-white text-3xs font-bold flex items-center justify-center shrink-0">
-                          {c.unreadCount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  {f.label}
                 </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* RIGHT PANE: Conversation + Broadcast Queue + Composer */}
-      <div
-        className={`flex-1 flex flex-col bg-[#F8FAFC] min-w-0 ${
-          selectedChat ? 'flex' : 'hidden md:flex'
-        }`}
-      >
-        {!selectedChat ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-[#127a60] flex items-center justify-center mb-3">
-              <MessageSquare className="w-7 h-7" />
+              ))}
             </div>
-            <h3 className="text-base font-bold text-slate-900">
-              WhatsApp Business Tri Siap Digunakan!
-            </h3>
-            <p className="text-xs text-slate-500 max-w-sm mt-1">
-              Pilih chat di sebelah kiri untuk membalas langsung, atau kirim dari{' '}
-              <strong>Master Database (252K)</strong> &amp; <strong>Broadcast Center</strong>.
-            </p>
           </div>
-        ) : (
-          <>
-            {/* Broadcast Queue Strip */}
-            {broadcastQueue.length > 0 && (
-              <div className="px-4 py-2 bg-emerald-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-700 font-mono font-bold text-2xs">
-                    Antrean Broadcast {queueIdx + 1} / {broadcastQueue.length}
-                  </span>
-                  <span className="text-emerald-100 text-2xs truncate max-w-[240px]">
-                    Target: <strong>{broadcastQueue[queueIdx]?.name}</strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={queueIdx <= 0}
-                    onClick={() => handleStepQueue(queueIdx - 1)}
-                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-2xs font-semibold disabled:opacity-40"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Prev</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={queueIdx >= broadcastQueue.length - 1}
-                    onClick={() => handleStepQueue(queueIdx + 1)}
-                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-2xs font-semibold disabled:opacity-40"
-                  >
-                    <span>Berikutnya</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBroadcastQueue([])}
-                    title="Tutup antrean broadcast"
-                    className="p-1 rounded-lg hover:bg-emerald-800 text-emerald-200"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+
+          {/* Scrollable List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            {listError && (
+              <div className="p-3 text-xs text-rose-600 bg-rose-50 flex items-center gap-2">
+                <WifiOff className="w-4 h-4 shrink-0" />
+                <span>{listError}</span>
               </div>
             )}
 
-            {/* Conversation Header */}
-            <div className="p-3.5 bg-white border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedChat(null)}
-                  className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-                <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                  {getInitials(selectedChat.name, selectedChat.waId)}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-sm text-slate-900 truncate">
-                    {selectedChat.name}
-                  </h3>
-                  <div className="flex items-center gap-2 text-2xs text-slate-500 font-mono">
-                    <span>{selectedChat.waId}</span>
+            {isLoadingList && chats.length === 0 ? (
+              <div className="p-4 space-y-3">
+                {Array.from({ length: 7 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 animate-pulse">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 shrink-0" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3 bg-slate-100 rounded w-2/3" />
+                      <div className="h-2.5 bg-slate-100 rounded w-1/2" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : visibleChats.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                Belum ada chat di filter ini. Pesan baru dari HP Tri akan muncul otomatis di sini.
+              </div>
+            ) : (
+              visibleChats.map((c) => {
+                const isSelected = selectedChat?.chatId === c.chatId;
+                return (
+                  <button
+                    key={c.chatId}
+                    type="button"
+                    onClick={() => openChat(c, '')}
+                    className={`w-full text-left p-3 flex items-start gap-3 transition ${
+                      isSelected
+                        ? 'bg-emerald-50/80 border-l-2 border-l-[#127a60]'
+                        : 'hover:bg-slate-50/90'
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                      {getInitials(c.name, c.waId)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs text-slate-900 truncate">
+                          {c.name}
+                        </span>
+                        <span className="text-3xs text-slate-400 whitespace-nowrap shrink-0">
+                          {formatTimeWIB(c.updatedAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <span className="text-2xs text-slate-500 truncate">
+                          {c.lastMessage || c.waId}
+                        </span>
+                        {c.unreadCount > 0 && (
+                          <span className="w-5 h-5 rounded-full bg-[#127a60] text-white text-3xs font-bold flex items-center justify-center shrink-0">
+                            {c.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT PANE: Conversation + Broadcast Queue + Media/Poll Composer */}
+        <div
+          className={`flex-1 flex flex-col bg-[#F8FAFC] min-w-0 min-h-0 overflow-hidden ${
+            selectedChat ? 'flex' : 'hidden md:flex'
+          }`}
+        >
+          {!selectedChat ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 text-[#127a60] flex items-center justify-center mb-3">
+                <MessageSquare className="w-7 h-7" />
+              </div>
+              <h3 className="text-base font-bold text-slate-900">
+                WhatsApp Business Tri Siap Digunakan!
+              </h3>
+              <p className="text-xs text-slate-500 max-w-sm mt-1">
+                Pilih chat di sebelah kiri untuk membalas teks, foto, video, dokumen, voice note,
+                atau polling langsung dari laptop.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Broadcast Queue Strip */}
+              {broadcastQueue.length > 0 && (
+                <div className="px-4 py-2 bg-emerald-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-700 font-mono font-bold text-2xs">
+                      Antrean Broadcast {queueIdx + 1} / {broadcastQueue.length}
+                    </span>
+                    <span className="text-emerald-100 text-2xs truncate max-w-[240px]">
+                      Target: <strong>{broadcastQueue[queueIdx]?.name}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleCopyPhone(selectedChat.waId)}
-                      className="text-slate-400 hover:text-[#127a60]"
-                      title="Salin nomor WA"
+                      disabled={queueIdx <= 0}
+                      onClick={() => handleStepQueue(queueIdx - 1)}
+                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-2xs font-semibold disabled:opacity-40"
                     >
-                      {copiedPhone ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={queueIdx >= broadcastQueue.length - 1}
+                      onClick={() => handleStepQueue(queueIdx + 1)}
+                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-2xs font-semibold disabled:opacity-40"
+                    >
+                      <span>Berikutnya</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBroadcastQueue([])}
+                      title="Tutup antrean broadcast"
+                      className="p-1 rounded-lg hover:bg-emerald-800 text-emerald-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
-              </div>
+              )}
 
-              <button
-                type="button"
-                onClick={() => openChat(selectedChat, undefined, false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition shrink-0"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDetail ? 'animate-spin' : ''}`} />
-                <span>Muat Ulang</span>
-              </button>
-            </div>
-
-            {/* Cross-Channel Intelligence Banner (NocoDB 252K) */}
-            {masterProfile && (
-              <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-                <div className="flex items-center gap-2 text-amber-900">
-                  <Database className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span className="font-bold">Master DB (252K):</span>
-                  <span>
-                    <strong>{masterProfile['Sumber Marketplace'] || 'Marketplace'}</strong> ·{' '}
-                    {masterProfile['Total Order'] || 1}x order ·{' '}
-                    <strong>{formatCurrencyIDR(masterProfile['Total Belanja Rp'])}</strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-2xs text-amber-800">
-                  {masterProfile['Produk Favorit'] && (
-                    <span className="px-2 py-0.5 rounded-md bg-white/80 border border-amber-200 font-semibold inline-flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-amber-600" />
-                      {masterProfile['Produk Favorit']}
-                    </span>
-                  )}
-                  {masterProfile['Provinsi'] && (
-                    <span className="px-2 py-0.5 rounded-md bg-white/80 border border-amber-200 font-medium">
-                      {masterProfile['Provinsi']}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Chat Bubbles */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#EFEAE2]/50">
-              {isLoadingDetail ? (
-                <div className="flex items-center justify-center py-12 text-xs text-slate-400 gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin text-[#127a60]" />
-                  <span>Memuat percakapan WA Tri...</span>
-                </div>
-              ) : messages.length === 0 ? (
-                <div className="text-center py-10 px-4">
-                  <div className="text-xs font-semibold text-slate-600">
-                    Belum ada riwayat chat dengan kontak ini di WA Tri.
+              {/* Conversation Header */}
+              <div className="p-3.5 bg-white border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChat(null)}
+                    className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    {getInitials(selectedChat.name, selectedChat.waId)}
                   </div>
-                  <p className="text-2xs text-slate-400 mt-1">
-                    Ketik pesan di bawah dan klik <strong>Kirim</strong> untuk memulai obrolan
-                    langsung via nomor WA Business Tri.
-                  </p>
-                </div>
-              ) : (
-                messages.map((m) => {
-                  const isOut = m.direction === 'out';
-                  return (
-                    <div
-                      key={m.id}
-                      className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div
-                        className={`max-w-[82%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 text-xs shadow-2xs border ${
-                          isOut
-                            ? 'bg-[#D9FDD3] border-emerald-200/80 text-slate-900 rounded-tr-sm'
-                            : 'bg-white border-slate-200/80 text-slate-800 rounded-tl-sm'
-                        }`}
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-slate-900 truncate">
+                      {selectedChat.name}
+                    </h3>
+                    <div className="flex items-center gap-2 text-2xs text-slate-500 font-mono">
+                      <span>{selectedChat.waId}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPhone(selectedChat.waId)}
+                        className="text-slate-400 hover:text-[#127a60]"
+                        title="Salin nomor WA"
                       >
-                        <div className="flex items-center justify-between gap-3 mb-1 text-3xs">
-                          <span
-                            className={`font-bold inline-flex items-center gap-1 ${
-                              isOut ? 'text-[#127a60]' : 'text-slate-600'
-                            }`}
-                          >
-                            {isOut && <UserCheck className="w-3 h-3" />}
-                            {isOut ? 'WA Business Tri' : selectedChat.name}
-                          </span>
-                          <span className="text-slate-400 inline-flex items-center gap-0.5">
-                            <Clock className="w-2.5 h-2.5" />
-                            {formatTimeWIB(m.timestamp)}
-                          </span>
+                        {copiedPhone ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openChat(selectedChat, undefined, false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDetail ? 'animate-spin' : ''}`} />
+                  <span>Muat Ulang</span>
+                </button>
+              </div>
+
+              {/* Cross-Channel Intelligence Banner (NocoDB 252K) */}
+              {masterProfile && (
+                <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                  <div className="flex items-center gap-2 text-amber-900">
+                    <Database className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="font-bold">Master DB (252K):</span>
+                    <span>
+                      <strong>{masterProfile['Sumber Marketplace'] || 'Marketplace'}</strong> ·{' '}
+                      {masterProfile['Total Order'] || 1}x order ·{' '}
+                      <strong>{formatCurrencyIDR(masterProfile['Total Belanja Rp'])}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-2xs text-amber-800">
+                    {masterProfile['Produk Favorit'] && (
+                      <span className="px-2 py-0.5 rounded-md bg-white/80 border border-amber-200 font-semibold inline-flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-amber-600" />
+                        {masterProfile['Produk Favorit']}
+                      </span>
+                    )}
+                    {masterProfile['Provinsi'] && (
+                      <span className="px-2 py-0.5 rounded-md bg-white/80 border border-amber-200 font-medium">
+                        {masterProfile['Provinsi']}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Chat Bubbles */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#EFEAE2]/50 min-h-0">
+                {isLoadingDetail ? (
+                  <div className="flex items-center justify-center py-12 text-xs text-slate-400 gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-[#127a60]" />
+                    <span>Memuat percakapan WA Tri...</span>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="text-center py-10 px-4">
+                    <div className="text-xs font-semibold text-slate-600">
+                      Belum ada riwayat chat dengan kontak ini di WA Tri.
+                    </div>
+                    <p className="text-2xs text-slate-400 mt-1">
+                      Ketik pesan atau lampirkan media di bawah lalu klik <strong>Kirim</strong>.
+                    </p>
+                  </div>
+                ) : (
+                  messages.map((m) => {
+                    const isOut = m.direction === 'out';
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}
+                      >
+                        <div
+                          className={`max-w-[85%] sm:max-w-[72%] rounded-2xl px-3.5 py-2.5 text-xs shadow-2xs border space-y-2 ${
+                            isOut
+                              ? 'bg-[#D9FDD3] border-emerald-200/80 text-slate-900 rounded-tr-sm'
+                              : 'bg-white border-slate-200/80 text-slate-800 rounded-tl-sm'
+                          }`}
+                        >
+                          {/* Sender + Time */}
+                          <div className="flex items-center justify-between gap-3 text-3xs">
+                            <span
+                              className={`font-bold inline-flex items-center gap-1 ${
+                                isOut ? 'text-[#127a60]' : 'text-slate-600'
+                              }`}
+                            >
+                              {isOut && <UserCheck className="w-3 h-3" />}
+                              {isOut ? 'WA Business Tri' : selectedChat.name}
+                            </span>
+                            <span className="text-slate-400 inline-flex items-center gap-0.5 whitespace-nowrap">
+                              <Clock className="w-2.5 h-2.5" />
+                              {formatTimeWIB(m.timestamp)}
+                            </span>
+                          </div>
+
+                          {/* IMAGE / STICKER */}
+                          {(m.mediaType === 'image' || m.mediaType === 'sticker') &&
+                            m.mediaUrl && (
+                              <div className="relative group">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      url: m.mediaUrl || '',
+                                      filename: m.filename || 'gambar.jpg',
+                                    })
+                                  }
+                                  className="block overflow-hidden rounded-xl border border-black/10 bg-black/5 focus:outline-none"
+                                  title="Klik untuk perbesar"
+                                >
+                                  <img
+                                    src={m.mediaUrl}
+                                    alt={m.filename || 'Gambar WhatsApp'}
+                                    loading="lazy"
+                                    className={`object-contain rounded-xl ${
+                                      m.mediaType === 'sticker'
+                                        ? 'w-32 h-32'
+                                        : 'max-h-72 max-w-full'
+                                    }`}
+                                  />
+                                </button>
+                                <span className="pointer-events-none absolute top-2 right-2 p-1 rounded-lg bg-black/50 text-white opacity-0 group-hover:opacity-100 transition">
+                                  <Maximize2 className="w-3.5 h-3.5" />
+                                </span>
+                              </div>
+                            )}
+
+                          {/* VIDEO */}
+                          {m.mediaType === 'video' && m.mediaUrl && (
+                            <div className="space-y-1">
+                              <video
+                                src={m.mediaUrl}
+                                controls
+                                preload="metadata"
+                                className="rounded-xl max-h-72 max-w-full bg-black border border-black/10"
+                              />
+                              <a
+                                href={withDownloadParam(m.mediaUrl)}
+                                download={m.filename || 'video.mp4'}
+                                className="inline-flex items-center gap-1 text-3xs text-[#127a60] hover:underline font-semibold"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Unduh Video</span>
+                              </a>
+                            </div>
+                          )}
+
+                          {/* VOICE NOTE / AUDIO */}
+                          {m.mediaType === 'audio' && m.mediaUrl && (
+                            <div className="flex items-center gap-2 bg-black/5 rounded-xl p-2 min-w-[230px]">
+                              <div className="w-8 h-8 rounded-full bg-[#127a60] text-white flex items-center justify-center shrink-0">
+                                <Mic className="w-4 h-4" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-3xs font-semibold text-slate-600 mb-1">
+                                  {m.isPtt ? 'Voice Note' : m.filename || 'Audio'}
+                                </div>
+                                <audio
+                                  src={m.mediaUrl}
+                                  controls
+                                  preload="metadata"
+                                  className="w-full h-8"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* DOCUMENT / FILE */}
+                          {m.mediaType === 'document' && m.mediaUrl && (
+                            <a
+                              href={withDownloadParam(m.mediaUrl)}
+                              download={m.filename || 'dokumen'}
+                              className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/5 hover:bg-black/10 transition border border-black/5 min-w-[210px]"
+                            >
+                              <div className="w-9 h-9 rounded-lg bg-[#127a60]/15 text-[#127a60] flex items-center justify-center shrink-0">
+                                <FileText className="w-5 h-5" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="font-semibold text-xs text-slate-900 truncate">
+                                  {m.filename || 'Dokumen Lampiran'}
+                                </div>
+                                <div className="text-3xs text-slate-500 truncate">
+                                  {m.mimetype || 'Klik untuk mengunduh'}
+                                </div>
+                              </div>
+                              <Download className="w-4 h-4 text-[#127a60] shrink-0" />
+                            </a>
+                          )}
+
+                          {/* FALLBACK MEDIA (when WAHA couldn't cache old media file) */}
+                          {m.hasMedia && !m.mediaUrl && (
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 text-2xs text-slate-600 italic">
+                              <Paperclip className="w-3.5 h-3.5" />
+                              <span>(Media / Lampiran lama — lihat di HP Tri)</span>
+                            </div>
+                          )}
+
+                          {/* POLL */}
+                          {m.poll && (
+                            <div className="rounded-xl bg-black/5 border border-black/10 p-2.5 space-y-1.5 min-w-[220px]">
+                              <div className="flex items-center gap-1.5 text-3xs font-bold uppercase tracking-wide text-[#127a60]">
+                                <BarChart2 className="w-3.5 h-3.5" />
+                                <span>
+                                  Polling WA ·{' '}
+                                  {m.poll.multipleAnswers ? 'Multi Pilihan' : '1 Pilihan'}
+                                </span>
+                              </div>
+                              <div className="font-bold text-xs text-slate-900">
+                                {m.poll.name}
+                              </div>
+                              <ul className="space-y-1 pt-0.5">
+                                {m.poll.options.map((opt, idx) => (
+                                  <li
+                                    key={idx}
+                                    className="px-2.5 py-1.5 rounded-lg bg-white/90 border border-slate-200/80 text-2xs text-slate-800 font-medium flex items-center gap-2"
+                                  >
+                                    <span className="w-3.5 h-3.5 rounded-full border-2 border-[#127a60]/50 shrink-0" />
+                                    <span>{opt}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {/* TEXT / CAPTION */}
+                          {m.body && (
+                            <div className="whitespace-pre-wrap leading-relaxed break-words">
+                              {m.body}
+                            </div>
+                          )}
                         </div>
-                        <div className="whitespace-pre-wrap leading-relaxed break-words">
-                          {m.body || (m.hasMedia ? '(Media / Lampiran)' : '')}
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Bottom Composer Area */}
+              <div className="p-3 bg-white border-t border-slate-200/80 space-y-2 shrink-0">
+                {/* Send Feedback */}
+                {sendFeedback && (
+                  <div
+                    className={`px-3 py-1.5 rounded-xl text-2xs border flex items-center justify-between gap-2 ${
+                      sendFeedback.tone === 'emerald'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    <span>{sendFeedback.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSendFeedback(null)}
+                      className="opacity-60 hover:opacity-100"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Pending Attachment Preview Strip */}
+                {pendingAttachment && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {pendingAttachment.kind === 'image' && pendingAttachment.previewUrl ? (
+                        <img
+                          src={pendingAttachment.previewUrl}
+                          alt="Preview"
+                          className="w-11 h-11 rounded-lg object-cover border border-emerald-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-[#127a60]/15 text-[#127a60] flex items-center justify-center shrink-0">
+                          {pendingAttachment.kind === 'video' ? (
+                            <Film className="w-5 h-5" />
+                          ) : pendingAttachment.kind === 'voice' ? (
+                            <Mic className="w-5 h-5" />
+                          ) : (
+                            <FileText className="w-5 h-5" />
+                          )}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {pendingAttachment.filename}
+                        </div>
+                        <div className="text-3xs text-slate-500">
+                          {pendingAttachment.kind.toUpperCase()} ·{' '}
+                          {formatBytes(pendingAttachment.sizeBytes)} · Tambah caption di bawah
+                          (opsional)
                         </div>
                       </div>
                     </div>
-                  );
-                })
-              )}
-              <div ref={messagesEndRef} />
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingAttachment(null)}
+                      className="p-1.5 rounded-lg hover:bg-rose-100 text-slate-500 hover:text-rose-700 shrink-0"
+                      title="Batalkan lampiran"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
 
-            {/* Bottom Composer Bar */}
-            <div className="p-3 bg-white border-t border-slate-200/80 space-y-2 shrink-0">
-              {sendFeedback && (
-                <div
-                  className={`px-3 py-1.5 rounded-xl text-2xs border ${
-                    sendFeedback.tone === 'emerald'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-rose-50 border-rose-200 text-rose-800'
-                  }`}
-                >
-                  {sendFeedback.text}
-                </div>
-              )}
+                {/* Poll Creator Panel */}
+                {showPollComposer && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                        <BarChart2 className="w-4 h-4 text-[#127a60]" />
+                        <span>Buat Polling WhatsApp</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPollComposer(false)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
 
-              <div className="flex items-end gap-2">
-                <textarea
-                  rows={2}
-                  value={draftText}
-                  onChange={(e) => setDraftText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSendMessage();
-                    }
-                  }}
-                  placeholder="Tulis pesan (Enter untuk kirim, Shift+Enter untuk baris baru)..."
-                  className="flex-1 p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60] resize-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleSendMessage}
-                  disabled={isSending || !draftText.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50 shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{isSending ? 'Mengirim...' : 'Kirim'}</span>
-                </button>
+                    <input
+                      type="text"
+                      value={pollQuestion}
+                      onChange={(e) => setPollQuestion(e.target.value)}
+                      placeholder="Pertanyaan polling (contoh: Mau pilih varian parfum yang mana kak?)"
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                    />
+
+                    <div className="space-y-1.5">
+                      {pollOptions.map((opt, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) => {
+                              const next = [...pollOptions];
+                              next[idx] = e.target.value;
+                              setPollOptions(next);
+                            }}
+                            placeholder={`Pilihan ${idx + 1}`}
+                            className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                          />
+                          {pollOptions.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPollOptions(pollOptions.filter((_, i) => i !== idx))
+                              }
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Hapus pilihan"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-3">
+                        {pollOptions.length < 6 && (
+                          <button
+                            type="button"
+                            onClick={() => setPollOptions([...pollOptions, ''])}
+                            className="inline-flex items-center gap-1 text-2xs font-semibold text-[#127a60] hover:underline"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Tambah Pilihan</span>
+                          </button>
+                        )}
+                        <label className="inline-flex items-center gap-1.5 text-2xs text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pollMultiAnswer}
+                            onChange={(e) => setPollMultiAnswer(e.target.checked)}
+                            className="rounded border-slate-300 text-[#127a60] focus:ring-[#127a60]"
+                          />
+                          <span>Boleh pilih &gt; 1</span>
+                        </label>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isSending}
+                        onClick={handleSendPoll}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isSending ? 'Mengirim...' : 'Kirim Polling'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Voice Note Recording Strip OR Normal Composer */}
+                {isRecording ? (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-3 h-3 rounded-full bg-rose-600 animate-pulse" />
+                      <span className="text-xs font-bold text-rose-800">
+                        Merekam Voice Note...
+                      </span>
+                      <span className="text-xs font-mono font-bold text-rose-700 bg-white px-2 py-0.5 rounded-md border border-rose-200">
+                        {formatTimer(recordingSec)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStopRecording(true)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Batal</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStopRecording(false)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition"
+                      >
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>Stop &amp; Kirim VN</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {/* Media Action Toolbar */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => mediaInputRef.current?.click()}
+                        disabled={isSending}
+                        title="Kirim Foto atau Video (maks 3,2 MB)"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-[#127a60] border border-slate-200/80 text-2xs font-semibold transition"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Foto / Video</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => docInputRef.current?.click()}
+                        disabled={isSending}
+                        title="Kirim File / Dokumen (PDF, Excel, Audio, dll)"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-[#127a60] border border-slate-200/80 text-2xs font-semibold transition"
+                      >
+                        <Paperclip className="w-3.5 h-3.5" />
+                        <span>Dokumen</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPollComposer((v) => !v);
+                          setPendingAttachment(null);
+                        }}
+                        disabled={isSending}
+                        title="Buat Polling WhatsApp"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-2xs font-semibold transition ${
+                          showPollComposer
+                            ? 'bg-[#127a60] text-white border-[#127a60]'
+                            : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-[#127a60] border-slate-200/80'
+                        }`}
+                      >
+                        <BarChart2 className="w-3.5 h-3.5" />
+                        <span>Polling</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleStartRecording}
+                        disabled={isSending}
+                        title="Rekam Voice Note langsung dari mic laptop"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200/80 text-2xs font-semibold transition"
+                      >
+                        <Mic className="w-3.5 h-3.5" />
+                        <span>Voice Note</span>
+                      </button>
+                    </div>
+
+                    {/* Textarea + Send Button */}
+                    <div className="flex items-end gap-2">
+                      <textarea
+                        rows={2}
+                        value={draftText}
+                        onChange={(e) => setDraftText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleSendMessage();
+                          }
+                        }}
+                        placeholder={
+                          pendingAttachment
+                            ? 'Tambahkan caption untuk media ini (opsional), lalu Enter untuk kirim...'
+                            : 'Tulis pesan (Enter untuk kirim, Shift+Enter untuk baris baru)...'
+                        }
+                        className="flex-1 p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60] resize-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSendMessage}
+                        disabled={isSending || (!draftText.trim() && !pendingAttachment)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50 shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isSending ? 'Mengirim...' : 'Kirim'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Fullscreen Image Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 self-end">
+              <a
+                href={withDownloadParam(lightboxImage.url)}
+                download={lightboxImage.filename || 'gambar.jpg'}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold backdrop-blur-xs transition"
+              >
+                <Download className="w-4 h-4" />
+                <span>Unduh</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition"
+                title="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.filename || 'Preview Gambar'}
+              className="max-h-[80vh] max-w-full rounded-2xl shadow-2xl object-contain bg-black/40"
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 };

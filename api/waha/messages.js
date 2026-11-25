@@ -1,11 +1,78 @@
 /**
- * WAHA Chat Messages Proxy + Cross-Channel Master Database (NocoDB 252K) Lookup
+ * WAHA Chat Messages Proxy + Media/Poll Normalizer + Cross-Channel Master Database (NocoDB 252K) Lookup
  * GET /api/waha/messages?chatId=...&waId=...&limit=60
  */
 
 const DEFAULT_WAHA_URL =
   'http://my-first-project-wahatri-hio63t-b2eea6-103-253-245-232.sslip.io';
 const DEFAULT_WAHA_KEY = 'scentplus_waha_tri_2026';
+
+function toProxyMediaUrl(rawUrl, filename) {
+  if (!rawUrl) return null;
+  let pathOnly = String(rawUrl);
+  if (pathOnly.startsWith('http://') || pathOnly.startsWith('https://')) {
+    try {
+      const u = new URL(pathOnly);
+      pathOnly = u.pathname + u.search;
+    } catch {
+      return null;
+    }
+  }
+  if (!pathOnly.startsWith('/api/files/')) return null;
+  const qs = new URLSearchParams();
+  qs.set('path', pathOnly);
+  if (filename) qs.set('filename', filename);
+  return `/api/waha/media?${qs.toString()}`;
+}
+
+function detectMediaType(mimetype, rawMsg) {
+  const mime = String(mimetype || '').toLowerCase();
+  const dataMsg = rawMsg?._data?.message || {};
+  if (dataMsg.stickerMessage || mime.includes('webp')) return 'sticker';
+  if (dataMsg.imageMessage || mime.startsWith('image/')) return 'image';
+  if (dataMsg.videoMessage || mime.startsWith('video/')) return 'video';
+  if (dataMsg.audioMessage || mime.startsWith('audio/')) return 'audio';
+  if (dataMsg.documentMessage || dataMsg.documentWithCaptionMessage || mime) {
+    return 'document';
+  }
+  return null;
+}
+
+function extractPoll(rawMsg) {
+  const dataMsg = rawMsg?._data?.message || {};
+  const pollObj =
+    dataMsg.pollCreationMessage ||
+    dataMsg.pollCreationMessageV2 ||
+    dataMsg.pollCreationMessageV3 ||
+    null;
+  if (!pollObj) return null;
+
+  const options = Array.isArray(pollObj.options)
+    ? pollObj.options
+        .map((o) => String(o?.optionName || o?.name || o || '').trim())
+        .filter(Boolean)
+    : [];
+
+  return {
+    name: String(pollObj.name || 'Polling').trim(),
+    options,
+    multipleAnswers: Number(pollObj.selectableOptionsCount) !== 1,
+  };
+}
+
+function extractBody(rawMsg) {
+  if (rawMsg?.body) return String(rawMsg.body).trim();
+  const dataMsg = rawMsg?._data?.message || {};
+  const caption =
+    dataMsg.imageMessage?.caption ||
+    dataMsg.videoMessage?.caption ||
+    dataMsg.documentMessage?.caption ||
+    dataMsg.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+    dataMsg.extendedTextMessage?.text ||
+    dataMsg.conversation ||
+    '';
+  return String(caption || '').trim();
+}
 
 export default async function handler(req, res) {
   try {
@@ -24,7 +91,7 @@ export default async function handler(req, res) {
     const chatId =
       urlObj.searchParams.get('chatId') || (waId ? `${waId}@c.us` : '');
     const limit = Math.min(
-      Math.max(parseInt(urlObj.searchParams.get('limit') || '60', 10) || 60, 1),
+      Math.max(parseInt(urlObj.searchParams.get('limit') || '50', 10) || 50, 1),
       100
     );
 
@@ -49,7 +116,7 @@ export default async function handler(req, res) {
       'ma8elfbmdrdk1nd';
 
     const wahaPromise = fetch(
-      `${baseUrl}/api/default/chats/${encodeURIComponent(chatId)}/messages?limit=${limit}&downloadMedia=false`,
+      `${baseUrl}/api/default/chats/${encodeURIComponent(chatId)}/messages?limit=${limit}&downloadMedia=true`,
       {
         headers: {
           'X-Api-Key': apiKey,
@@ -85,13 +152,43 @@ export default async function handler(req, res) {
           .map((m) => {
             const rawTs = Number(m.timestamp) || 0;
             const ms = rawTs > 1e12 ? rawTs : rawTs * 1000;
+            const dataMsg = m._data?.message || {};
+            const docMsg =
+              dataMsg.documentMessage ||
+              dataMsg.documentWithCaptionMessage?.message?.documentMessage ||
+              null;
+            const filename =
+              m.media?.filename ||
+              docMsg?.fileName ||
+              docMsg?.title ||
+              null;
+            const mimetype =
+              m.media?.mimetype ||
+              docMsg?.mimetype ||
+              dataMsg.imageMessage?.mimetype ||
+              dataMsg.videoMessage?.mimetype ||
+              dataMsg.audioMessage?.mimetype ||
+              null;
+            const mediaUrl = m.media?.url
+              ? toProxyMediaUrl(m.media.url, filename)
+              : null;
+            const mediaType =
+              m.hasMedia || mediaUrl ? detectMediaType(mimetype, m) : null;
+            const poll = extractPoll(m);
+
             return {
               id: String(m.id || `${ms}-${Math.random()}`),
               direction: m.fromMe ? 'out' : 'in',
               createdAt: ms ? new Date(ms).toISOString() : '',
               timestamp: ms,
-              body: String(m.body || '').trim(),
-              hasMedia: Boolean(m.hasMedia),
+              body: extractBody(m),
+              hasMedia: Boolean(m.hasMedia || mediaUrl),
+              mediaUrl,
+              mediaType,
+              mimetype,
+              filename,
+              isPtt: Boolean(dataMsg.audioMessage?.ptt),
+              poll,
               ack: m.ack,
             };
           })
