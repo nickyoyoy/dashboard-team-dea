@@ -68,12 +68,12 @@ interface RawMarketplaceRow {
 }
 
 export const MASTER_DB_STATS = {
-  totalUniqueCustomers: 348688,
+  totalUniqueCustomers: 348968,
   topSpenders: 105,
   highSpenders: 194,
   midSpenders: 3952,
   loyalMultiYear: 8980,
-  active2026: 2430,
+  active2026: 2737,
   active2025: 22631,
   active2024: 232589,
   active2023: 89001,
@@ -133,6 +133,7 @@ export const POPULAR_VARIANTS = [
 
 export const MARKETPLACE_OPTIONS = [
   'WA Commerce',
+  'WA Commerce (Unpaid)',
   'Shopee',
   'TikTok',
   'Tokopedia',

@@ -55,9 +55,14 @@ function buildNocoWhere(params) {
     }
   }
 
-  const marketplace = sanitizeWhereVal(params.get('marketplace'));
+  const rawMarketplace = (params.get('marketplace') || '').trim();
+  const marketplace = sanitizeWhereVal(rawMarketplace);
   if (marketplace && marketplace !== 'all') {
-    clauses.push(`(Sumber Marketplace,like,%${marketplace}%)`);
+    if (rawMarketplace.toLowerCase().includes('unpaid')) {
+      clauses.push(`(Sumber Marketplace,like,%Unpaid%)`);
+    } else {
+      clauses.push(`(Sumber Marketplace,like,%${marketplace}%)`);
+    }
   }
 
   const provinsi = sanitizeWhereVal(params.get('provinsi'));
