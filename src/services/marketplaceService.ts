@@ -305,6 +305,36 @@ export async function triggerWacommercePaidSync(): Promise<WacommerceSyncResult>
   return data;
 }
 
+export interface CustomerDbPhoneProfile {
+  totalOrder: number;
+  totalBelanjaRp: number;
+  sumberMarketplace: string;
+  tahunAktif: string;
+  orderPertama: string;
+  terakhirBelanja: string;
+}
+
+export async function checkPhonesInCustomerDB(
+  phones: string[],
+  signal?: AbortSignal
+): Promise<Record<string, CustomerDbPhoneProfile>> {
+  if (!phones || phones.length === 0) return {};
+  const res = await fetch('/api/nocodb/marketplace?action=check-phones', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ phones }),
+    signal,
+  });
+  if (!res.ok) return {};
+  const data = await res.json();
+  return data?.ok && data?.profiles && typeof data.profiles === 'object'
+    ? (data.profiles as Record<string, CustomerDbPhoneProfile>)
+    : {};
+}
+
 export function buildWaBroadcastLink(rec: MarketplaceCustomerRecord): string {
   return `https://wa.me/${rec.kontak}?text=${encodeURIComponent(buildWaDraftMessage(rec))}`;
 }

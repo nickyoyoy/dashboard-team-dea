@@ -29,6 +29,9 @@ export interface DailyChatSummary {
   hotLead: number;
   waitingPayment: number;
   paid: number;
+  afterSales?: number;
+  repeatTag?: number;
+  failed?: number;
 }
 
 export interface CrmFetchResult {

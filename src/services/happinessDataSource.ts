@@ -1,4 +1,5 @@
 import { WacommerceOrderRecord, DailyChatSummary } from './crmDataSource';
+import { CustomerDbPhoneProfile } from './marketplaceService';
 import {
   HappinessCampaignRow,
   HappinessDailyTraffic,
@@ -6,6 +7,69 @@ import {
   AfterSalesSummary,
   AfterSalesPackageTicket,
 } from '../data/customerHappinessData';
+
+export type BreakdownBuyerType = 'new_buyer' | 'repeat_order';
+export type BreakdownStage = 'closing_pending' | 'closing_cancel' | 'paid' | 'after_sales';
+
+export interface LeadsBreakdownOrderItem {
+  orderId: string;
+  customerName: string;
+  phone: string;
+  normalizedPhone: string;
+  campaignName: string;
+  subChannel: HappinessSubChannel;
+  handledBy: string;
+  amount: number;
+  createdAt: string;
+  dateStr: string;
+  paymentStatus: string;
+  trackingNumber: string;
+  buyerType: BreakdownBuyerType;
+  repeatOriginLabel: string; // e.g. 'Ex-Shopee 2024', 'Repeat WA Commerce', 'Pembeli Baru'
+  isCrossChannelRepeat: boolean;
+  stage: BreakdownStage;
+  isClosing: boolean;
+  isPaid: boolean;
+  isAfterSales: boolean;
+  wacommerceChatUrl: string;
+}
+
+export interface LeadsBreakdownMetrics {
+  totalChats: number;
+  leadBaruChats: number;
+  hotLeadsCount: number;
+  closingChatCount: number;
+  afterSalesChatCount: number;
+  repeatTagChatCount: number;
+  isChatsLive: boolean;
+
+  // 6 Core Dea Indicators
+  newBuyerCount: number; // unique buyers
+  newBuyerOrders: number;
+  newBuyerPaidOrders: number;
+  newBuyerRevenue: number;
+
+  repeatOrderCount: number; // unique buyers
+  repeatOrderOrders: number;
+  repeatOrderPaidOrders: number;
+  repeatOrderRevenue: number;
+  crossChannelRepeatCount: number; // ex-Shopee/TikTok/Tokopedia/Lazada in 348K DB
+
+  closingCount: number; // all orders created (format order terisi, ada potensi tidak payment)
+  closingPendingCount: number;
+  closingCancelCount: number;
+  closingPotentialRevenue: number;
+
+  paidCount: number; // valid orders (PAID)
+  paidRevenue: number;
+  closingToPaidPct: number;
+
+  afterSalesCount: number; // PAID orders whose package has arrived (>= 5 days w/ tracking)
+  afterSalesRevenue: number;
+  paidToAfterSalesPct: number;
+
+  items: LeadsBreakdownOrderItem[];
+}
 
 export type UnpaidUrgencyStage =
   | 'under_3h'
@@ -74,6 +138,9 @@ export interface LiveHappinessDataset {
     chats: number;
     campaignsCount: number;
   };
+  periodOrderPhones: string[];
+  leadsBreakdownAll: LeadsBreakdownMetrics;
+  leadsBreakdownHappiness: LeadsBreakdownMetrics;
 }
 
 /**
@@ -173,8 +240,40 @@ function formatShortUpdated(isoStr?: string): string {
   });
 }
 
+function createEmptyBreakdown(): LeadsBreakdownMetrics {
+  return {
+    totalChats: 0,
+    leadBaruChats: 0,
+    hotLeadsCount: 0,
+    closingChatCount: 0,
+    afterSalesChatCount: 0,
+    repeatTagChatCount: 0,
+    isChatsLive: false,
+    newBuyerCount: 0,
+    newBuyerOrders: 0,
+    newBuyerPaidOrders: 0,
+    newBuyerRevenue: 0,
+    repeatOrderCount: 0,
+    repeatOrderOrders: 0,
+    repeatOrderPaidOrders: 0,
+    repeatOrderRevenue: 0,
+    crossChannelRepeatCount: 0,
+    closingCount: 0,
+    closingPendingCount: 0,
+    closingCancelCount: 0,
+    closingPotentialRevenue: 0,
+    paidCount: 0,
+    paidRevenue: 0,
+    closingToPaidPct: 0,
+    afterSalesCount: 0,
+    afterSalesRevenue: 0,
+    paidToAfterSalesPct: 0,
+    items: [],
+  };
+}
+
 /**
- * Compute full Customer Happiness datasets (Campaigns, Daily Traffic, Aftersales, Unpaid SOP, Funnel)
+ * Compute full Customer Happiness datasets (Campaigns, Daily Traffic, Aftersales, Unpaid SOP, Funnel, Leads Breakdown)
  * directly from live WACommerce API orders.
  * NOTE (Hasil Meeting Team Dea): Meta Ads & TanpaAttribution dihapus dari tabel Customer Happiness.
  */
@@ -182,7 +281,8 @@ export function computeHappinessFromOrders(
   allOrders: WacommerceOrderRecord[],
   startDate?: string,
   endDate?: string,
-  chatsByDate?: Record<string, DailyChatSummary>
+  chatsByDate?: Record<string, DailyChatSummary>,
+  dbPhoneProfiles?: Record<string, CustomerDbPhoneProfile>
 ): LiveHappinessDataset {
   const emptyResult: LiveHappinessDataset = {
     isLiveAttributed: false,
@@ -230,6 +330,9 @@ export function computeHappinessFromOrders(
     },
     availableDates: [],
     novemberActuals: { revenue: 0, chats: 0, campaignsCount: 0 },
+    periodOrderPhones: [],
+    leadsBreakdownAll: createEmptyBreakdown(),
+    leadsBreakdownHappiness: createEmptyBreakdown(),
   };
 
   const hasLiveAttribution = allOrders.some(
@@ -240,8 +343,10 @@ export function computeHappinessFromOrders(
     return emptyResult;
   }
 
-  // Track repeat buyers globally across all PAID orders for After-Sales repeat/upsell attribution
+  // Track repeat buyers globally across all PAID orders for After-Sales & Leads Breakdown
   const paidOrderCountByPhone = new Map<string, number>();
+  const paidOrderCountByNormPhone = new Map<string, number>();
+  const earliestPaidDateByNormPhone = new Map<string, string>();
   const allDatesSet = new Set<string>();
 
   allOrders.forEach((o) => {
@@ -251,6 +356,14 @@ export function computeHappinessFromOrders(
     }
     if (String(o.paymentStatus || '').toUpperCase() === 'PAID' && o.phone) {
       paidOrderCountByPhone.set(o.phone, (paidOrderCountByPhone.get(o.phone) || 0) + 1);
+      const np = normalizePhoneForWa(o.phone);
+      if (np) {
+        paidOrderCountByNormPhone.set(np, (paidOrderCountByNormPhone.get(np) || 0) + 1);
+        const prevDate = earliestPaidDateByNormPhone.get(np);
+        if (dStr && (!prevDate || dStr < prevDate)) {
+          earliestPaidDateByNormPhone.set(np, dStr);
+        }
+      }
     }
   });
 
@@ -625,6 +738,236 @@ export function computeHappinessFromOrders(
   const upsellAov =
     upsellClosingCount > 0 ? Math.round(totalUpsellRevenue / upsellClosingCount) : 0;
 
+  // 4. Chat/Leads Breakdown Aggregation (Dea's 6 Indicators: New Buyer, Repeat Order, Hot Leads, Closing, Paid, After Sales)
+  let periodLeadBaruChats = 0;
+  let periodHotLeadsChats = 0;
+  let periodClosingChats = 0;
+  let periodAfterSalesChats = 0;
+  let periodRepeatTagChats = 0;
+
+  if (chatsByDate) {
+    Object.entries(chatsByDate).forEach(([dStr, stats]) => {
+      if (startDate && dStr < startDate) return;
+      if (endDate && dStr > endDate) return;
+      periodLeadBaruChats += stats.leadBaru || 0;
+      periodHotLeadsChats += stats.hotLead || 0;
+      periodClosingChats += stats.waitingPayment || 0;
+      periodAfterSalesChats += stats.afterSales || 0;
+      periodRepeatTagChats += stats.repeatTag || 0;
+    });
+  }
+
+  const periodOrderPhonesSet = new Set<string>();
+  periodOrders.forEach((o) => {
+    const np = normalizePhoneForWa(o.phone);
+    if (np) periodOrderPhonesSet.add(np);
+  });
+  const periodOrderPhones = Array.from(periodOrderPhonesSet);
+
+  const buildBreakdown = (scopedOrders: WacommerceOrderRecord[]): LeadsBreakdownMetrics => {
+    const paidInScopeByPhone = new Map<string, number>();
+    const earliestInScopeByPhone = new Map<string, string>();
+    scopedOrders.forEach((o) => {
+      const np = normalizePhoneForWa(o.phone);
+      const dStr = getDateOnly(o.createdAt);
+      if (!np) return;
+      if (dStr) {
+        const prev = earliestInScopeByPhone.get(np);
+        if (!prev || dStr < prev) earliestInScopeByPhone.set(np, dStr);
+      }
+      if (String(o.paymentStatus || '').toUpperCase() === 'PAID') {
+        paidInScopeByPhone.set(np, (paidInScopeByPhone.get(np) || 0) + 1);
+      }
+    });
+
+    const newBuyerPhones = new Set<string>();
+    const repeatBuyerPhones = new Set<string>();
+    const crossChannelPhones = new Set<string>();
+
+    let newBuyerOrders = 0;
+    let newBuyerPaidOrders = 0;
+    let newBuyerRevenue = 0;
+    let repeatOrderOrders = 0;
+    let repeatOrderPaidOrders = 0;
+    let repeatOrderRevenue = 0;
+
+    let closingPendingCount = 0;
+    let closingCancelCount = 0;
+    let closingPotentialRevenue = 0;
+    let paidCount = 0;
+    let paidRevenue = 0;
+    let afterSalesCount = 0;
+    let afterSalesRevenue = 0;
+
+    const items: LeadsBreakdownOrderItem[] = [];
+
+    const sortedOrders = [...scopedOrders].sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+
+    sortedOrders.forEach((o) => {
+      const np = normalizePhoneForWa(o.phone);
+      const dStr = getDateOnly(o.createdAt);
+      const subChannel = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
+      const isPaid = String(o.paymentStatus || '').toUpperCase() === 'PAID';
+      const isCancelled = isCancelledStatus(o.paymentStatus) || isCancelledStatus(o.orderStatus);
+      const hasTrack = Boolean(o.trackingNumber && o.trackingNumber.trim().length > 0);
+      const createdMs = new Date(o.createdAt).getTime();
+      const ageMs = isNaN(createdMs) ? FIVE_DAYS_MS + 1 : nowMs - createdMs;
+      const isAfterSales = isPaid && hasTrack && ageMs > FIVE_DAYS_MS;
+      const amount = Math.max(0, o.totalPayment || 0);
+
+      // Classify Repeat Order vs New Buyer using BOTH NocoDB 348K DB & WA Commerce history
+      const dbProfile = np && dbPhoneProfiles ? dbPhoneProfiles[np] : undefined;
+      const nonWaSources = dbProfile?.sumberMarketplace
+        ? dbProfile.sumberMarketplace
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => s && !s.toLowerCase().includes('wa commerce'))
+        : [];
+      const hasNonWaHistory = nonWaSources.length > 0;
+      const earliestInScope = np ? earliestInScopeByPhone.get(np) || dStr : dStr;
+      const paidInScope = np ? paidInScopeByPhone.get(np) || 0 : 0;
+
+      const hasEarlierDbOrder = Boolean(
+        dbProfile?.orderPertama &&
+          earliestInScope &&
+          dbProfile.orderPertama < earliestInScope
+      );
+      const hasMoreDbOrders = Boolean(
+        dbProfile &&
+          dbProfile.totalOrder > 0 &&
+          (isPaid ? dbProfile.totalOrder > paidInScope : dbProfile.totalOrder >= 1)
+      );
+      const earliestWaPaid = np ? earliestPaidDateByNormPhone.get(np) : undefined;
+      const hasEarlierWaPaid = Boolean(earliestWaPaid && dStr && earliestWaPaid < dStr);
+      const hasMultiWaPaid = np ? (paidOrderCountByNormPhone.get(np) || 0) > 1 : false;
+
+      const isRepeat =
+        hasNonWaHistory ||
+        hasEarlierDbOrder ||
+        hasMoreDbOrders ||
+        hasEarlierWaPaid ||
+        hasMultiWaPaid;
+
+      const buyerType: BreakdownBuyerType = isRepeat ? 'repeat_order' : 'new_buyer';
+      const buyerKey = np || o.id;
+
+      let repeatOriginLabel = 'Pembeli Baru';
+      if (hasNonWaHistory) {
+        const yearTag = dbProfile?.orderPertama ? ` ${dbProfile.orderPertama.slice(0, 4)}` : '';
+        repeatOriginLabel = `Ex-${nonWaSources[0]}${yearTag}`;
+      } else if (isRepeat) {
+        repeatOriginLabel = 'Repeat WA Commerce';
+      }
+
+      if (isRepeat) {
+        repeatBuyerPhones.add(buyerKey);
+        if (hasNonWaHistory) crossChannelPhones.add(buyerKey);
+        repeatOrderOrders++;
+        if (isPaid) {
+          repeatOrderPaidOrders++;
+          repeatOrderRevenue += amount;
+        }
+      } else {
+        newBuyerPhones.add(buyerKey);
+        newBuyerOrders++;
+        if (isPaid) {
+          newBuyerPaidOrders++;
+          newBuyerRevenue += amount;
+        }
+      }
+
+      closingPotentialRevenue += amount;
+      let stage: BreakdownStage;
+      if (isAfterSales) {
+        stage = 'after_sales';
+        paidCount++;
+        paidRevenue += amount;
+        afterSalesCount++;
+        afterSalesRevenue += amount;
+      } else if (isPaid) {
+        stage = 'paid';
+        paidCount++;
+        paidRevenue += amount;
+      } else if (isCancelled) {
+        stage = 'closing_cancel';
+        closingCancelCount++;
+      } else {
+        stage = 'closing_pending';
+        closingPendingCount++;
+      }
+
+      items.push({
+        orderId: o.id,
+        customerName: o.customerName || 'Customer WA',
+        phone: o.phone || '-',
+        normalizedPhone: np,
+        campaignName: (o.campaignName || '').trim() || (subChannel === 'MetaAds' ? 'Meta Ads' : 'Organik / Direct WA'),
+        subChannel,
+        handledBy: o.handledByName || 'CS',
+        amount,
+        createdAt: o.createdAt,
+        dateStr: dStr,
+        paymentStatus: String(o.paymentStatus || 'PENDING').toUpperCase(),
+        trackingNumber: o.trackingNumber || '',
+        buyerType,
+        repeatOriginLabel,
+        isCrossChannelRepeat: hasNonWaHistory,
+        stage,
+        isClosing: true,
+        isPaid,
+        isAfterSales,
+        wacommerceChatUrl: np
+          ? `https://dashboard.wacommerce.id/chats?search=${np}`
+          : 'https://dashboard.wacommerce.id/chats',
+      });
+    });
+
+    const closingCount = scopedOrders.length;
+    const totalChats = isChatsLive ? periodChatsTotal : closingCount;
+    const closingToPaidPct = closingCount > 0 ? (paidCount / closingCount) * 100 : 0;
+    const paidToAfterSalesPct = paidCount > 0 ? (afterSalesCount / paidCount) * 100 : 0;
+
+    return {
+      totalChats,
+      leadBaruChats: periodLeadBaruChats,
+      hotLeadsCount: periodHotLeadsChats,
+      closingChatCount: periodClosingChats,
+      afterSalesChatCount: periodAfterSalesChats,
+      repeatTagChatCount: periodRepeatTagChats,
+      isChatsLive,
+      newBuyerCount: newBuyerPhones.size,
+      newBuyerOrders,
+      newBuyerPaidOrders,
+      newBuyerRevenue,
+      repeatOrderCount: repeatBuyerPhones.size,
+      repeatOrderOrders,
+      repeatOrderPaidOrders,
+      repeatOrderRevenue,
+      crossChannelRepeatCount: crossChannelPhones.size,
+      closingCount,
+      closingPendingCount,
+      closingCancelCount,
+      closingPotentialRevenue,
+      paidCount,
+      paidRevenue,
+      closingToPaidPct,
+      afterSalesCount,
+      afterSalesRevenue,
+      paidToAfterSalesPct,
+      items,
+    };
+  };
+
+  const happinessPeriodOrders = periodOrders.filter((o) => {
+    const sub = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
+    return sub !== 'MetaAds' && sub !== 'TanpaAttribution' && Boolean((o.campaignName || '').trim());
+  });
+
+  const leadsBreakdownAll = buildBreakdown(periodOrders);
+  const leadsBreakdownHappiness = buildBreakdown(happinessPeriodOrders);
+
   return {
     isLiveAttributed: true,
     campaigns,
@@ -670,5 +1013,8 @@ export function computeHappinessFromOrders(
       chats: novChats,
       campaignsCount: novCampaignNames.size,
     },
+    periodOrderPhones,
+    leadsBreakdownAll,
+    leadsBreakdownHappiness,
   };
 }

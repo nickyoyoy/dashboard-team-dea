@@ -39,17 +39,41 @@ export default async function handler(req, res) {
       const dStr = new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 10);
       let entry = byDate[dStr];
       if (!entry) {
-        entry = { total: 0, leadBaru: 0, hotLead: 0, waitingPayment: 0, paid: 0 };
+        entry = {
+          total: 0,
+          leadBaru: 0,
+          hotLead: 0,
+          waitingPayment: 0,
+          paid: 0,
+          afterSales: 0,
+          repeatTag: 0,
+          failed: 0,
+        };
         byDate[dStr] = entry;
       }
       entry.total++;
-      const st = String(c.status || '').toUpperCase();
+      const st = String(c.status || '').toUpperCase().trim();
       if (st.includes('PAID')) {
         entry.paid++;
-      } else if (st === 'WAITING_PAYMENT') {
+      } else if (st === 'AFTER_SALES') {
+        entry.afterSales++;
+      } else if (st === 'REPEAT_BUYER' || st === 'SC_MEMBER_ACTIVE') {
+        entry.repeatTag++;
+      } else if (
+        st === 'WAITING_PAYMENT' ||
+        st === 'WAITING PAYMENT' ||
+        st === 'WAITING PATMENY' ||
+        st === 'WAITING_CONFIRMATION' ||
+        st === 'CHECKOUT' ||
+        st === 'ORDER' ||
+        st === 'ORDER_IN_PROGRESS' ||
+        st === 'SHIPPING_REVIEW'
+      ) {
         entry.waitingPayment++;
       } else if (st === 'HOT_LEAD') {
         entry.hotLead++;
+      } else if (st === 'FAILED' || st === 'SEND_FAILED') {
+        entry.failed++;
       } else {
         entry.leadBaru++;
       }

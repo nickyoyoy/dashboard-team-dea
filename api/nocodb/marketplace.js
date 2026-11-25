@@ -507,6 +507,84 @@ function buildNocoWhere(params) {
   return clauses.join('~and');
 }
 
+async function readJsonBody(req) {
+  let payload = req.body;
+  if (!payload) {
+    const chunks = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const raw = Buffer.concat(chunks).toString('utf8');
+    payload = raw ? JSON.parse(raw) : {};
+  } else if (typeof payload === 'string') {
+    payload = JSON.parse(payload);
+  }
+  return payload || {};
+}
+
+/**
+ * Fast batch lookup of normalized phone numbers against NocoDB 348K Customer Profiling
+ * Used to accurately distinguish Repeat Orders (existing DB customers) vs New Buyers.
+ */
+async function lookupPhonesInNocoDB(rawPhones) {
+  const cfg = getNocoConfig();
+  const headers = {
+    'xc-token': cfg.token,
+    Accept: 'application/json',
+  };
+  const customerUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.tableId}/records`;
+
+  const uniquePhones = Array.from(
+    new Set((Array.isArray(rawPhones) ? rawPhones : []).map(normalizePhone).filter(Boolean))
+  ).slice(0, 1500);
+
+  if (uniquePhones.length === 0) {
+    return { ok: true, checked: 0, matched: 0, profiles: {} };
+  }
+
+  const fields = encodeURIComponent(
+    'Kontak WhatsApp,Total Order,Total Belanja Rp,Sumber Marketplace,Tahun Aktif,Order Pertama,Terakhir Belanja'
+  );
+
+  const chunks = [];
+  for (let i = 0; i < uniquePhones.length; i += 50) {
+    chunks.push(uniquePhones.slice(i, i + 50));
+  }
+
+  const profiles = {};
+  const CONCURRENCY = 5;
+  for (let i = 0; i < chunks.length; i += CONCURRENCY) {
+    const batch = chunks.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(
+      batch.map((chunk) => {
+        const where = encodeURIComponent(`(Kontak WhatsApp,in,${chunk.join(',')})`);
+        return fetchJson(`${customerUrl}?limit=100&where=${where}&fields=${fields}`, { headers });
+      })
+    );
+    for (const j of results) {
+      for (const row of j?.list || []) {
+        const wa = normalizePhone(row['Kontak WhatsApp']);
+        if (!wa) continue;
+        profiles[wa] = {
+          totalOrder: Number(row['Total Order'] || 0),
+          totalBelanjaRp: Number(row['Total Belanja Rp'] || 0),
+          sumberMarketplace: String(row['Sumber Marketplace'] || '').trim(),
+          tahunAktif: String(row['Tahun Aktif'] || '').trim(),
+          orderPertama: String(row['Order Pertama'] || '').trim(),
+          terakhirBelanja: String(row['Terakhir Belanja'] || '').trim(),
+        };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    checked: uniquePhones.length,
+    matched: Object.keys(profiles).length,
+    profiles,
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -531,6 +609,17 @@ export default async function handler(req, res) {
       );
       const source = params.get('source') || (req.method === 'POST' ? 'manual' : 'cron');
       const result = await syncWacommercePaidToNocoDB({ minIntervalMinutes, source });
+      res.statusCode = 200;
+      return res.end(JSON.stringify(result));
+    }
+
+    // Action 3: Batch phone lookup for New Buyer vs Repeat Order breakdown
+    if (action === 'check-phones') {
+      const body = req.method === 'POST' ? await readJsonBody(req) : {};
+      const phones = Array.isArray(body.phones)
+        ? body.phones
+        : (params.get('phones') || '').split(',').filter(Boolean);
+      const result = await lookupPhonesInNocoDB(phones);
       res.statusCode = 200;
       return res.end(JSON.stringify(result));
     }

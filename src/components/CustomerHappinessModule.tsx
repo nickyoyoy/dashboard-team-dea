@@ -1,10 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CustomerHappinessSummary, DatePreset } from '../types';
 import { WacommerceOrderRecord, DailyChatSummary } from '../services/crmDataSource';
 import {
   computeHappinessFromOrders,
   UnpaidUrgencyStage,
 } from '../services/happinessDataSource';
+import {
+  CustomerDbPhoneProfile,
+  checkPhonesInCustomerDB,
+} from '../services/marketplaceService';
 import {
   HAPPINESS_CAMPAIGN_ROWS,
   HAPPINESS_10_INDICATORS,
@@ -39,6 +43,13 @@ import {
   MessageCircle,
   ExternalLink,
   Filter,
+  Flame,
+  UserPlus,
+  Repeat,
+  ClipboardCheck,
+  Search,
+  Database,
+  PieChart,
 } from 'lucide-react';
 
 interface CustomerHappinessModuleProps {
@@ -53,7 +64,21 @@ interface CustomerHappinessModuleProps {
 
 const PAGE_SIZE = 7;
 
-type ViewMode = 'overview' | 'unpaid_sop' | 'daily' | 'aftersales' | 'rubric';
+type ViewMode =
+  | 'overview'
+  | 'leads_breakdown'
+  | 'unpaid_sop'
+  | 'daily'
+  | 'aftersales'
+  | 'rubric';
+
+type BreakdownFilterType =
+  | 'all'
+  | 'new_buyer'
+  | 'repeat_order'
+  | 'closing_unpaid'
+  | 'paid'
+  | 'after_sales';
 
 export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = ({
   orders = [],
@@ -71,6 +96,14 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const [aftersalesFilter, setAftersalesFilter] = useState<'all' | 'akan_dikirim' | 'sedang_dikirim' | 'sudah_diterima'>('all');
   const [unpaidStageFilter, setUnpaidStageFilter] = useState<'all' | UnpaidUrgencyStage>('all');
 
+  // Leads & Chat Breakdown state (Dea's 6 Indicators + NocoDB 348K Cross-Check)
+  const [breakdownScope, setBreakdownScope] = useState<'all' | 'happiness'>('all');
+  const [breakdownFilter, setBreakdownFilter] = useState<BreakdownFilterType>('all');
+  const [breakdownSearch, setBreakdownSearch] = useState<string>('');
+  const [dbPhoneProfiles, setDbPhoneProfiles] = useState<Record<string, CustomerDbPhoneProfile>>({});
+  const [isCheckingDb, setIsCheckingDb] = useState<boolean>(false);
+  const checkedPhonesRef = useRef<Set<string>>(new Set());
+
   // Date Range Filter State (Default to October 2026 baseline or live November MTD)
   const [datePreset, setDatePreset] = useState<DatePreset>('mtd');
   const [startDate, setStartDate] = useState<string>('2026-11-01');
@@ -84,10 +117,64 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
     setSelectedCampaignId(null);
   };
 
-  // Compute live datasets directly from WACommerce API orders + chats summary
+  // Compute live datasets directly from WACommerce API orders + chats summary + NocoDB repeat cross-check
   const liveDataset = useMemo(() => {
-    return computeHappinessFromOrders(orders, startDate, endDate, chatsByDate);
-  }, [orders, startDate, endDate, chatsByDate]);
+    return computeHappinessFromOrders(orders, startDate, endDate, chatsByDate, dbPhoneProfiles);
+  }, [orders, startDate, endDate, chatsByDate, dbPhoneProfiles]);
+
+  // Cross-check period customer phones against NocoDB 348K Customer Profiling when Leads Breakdown is opened
+  useEffect(() => {
+    if (activeView !== 'leads_breakdown') return;
+    const unchecked = liveDataset.periodOrderPhones.filter(
+      (p) => p && !checkedPhonesRef.current.has(p)
+    );
+    if (unchecked.length === 0) return;
+
+    const controller = new AbortController();
+    setIsCheckingDb(true);
+    checkPhonesInCustomerDB(unchecked, controller.signal)
+      .then((matched) => {
+        unchecked.forEach((p) => checkedPhonesRef.current.add(p));
+        if (Object.keys(matched).length > 0) {
+          setDbPhoneProfiles((prev) => ({ ...prev, ...matched }));
+        }
+      })
+      .catch(() => {
+        // Non-fatal: fallback to WA Commerce history repeat detection
+      })
+      .finally(() => {
+        setIsCheckingDb(false);
+      });
+
+    return () => controller.abort();
+  }, [activeView, liveDataset.periodOrderPhones]);
+
+  const activeBreakdown =
+    breakdownScope === 'all'
+      ? liveDataset.leadsBreakdownAll
+      : liveDataset.leadsBreakdownHappiness;
+
+  const filteredBreakdownItems = useMemo(() => {
+    const q = breakdownSearch.trim().toLowerCase();
+    return activeBreakdown.items.filter((item) => {
+      if (breakdownFilter === 'new_buyer' && item.buyerType !== 'new_buyer') return false;
+      if (breakdownFilter === 'repeat_order' && item.buyerType !== 'repeat_order') return false;
+      if (
+        breakdownFilter === 'closing_unpaid' &&
+        item.stage !== 'closing_pending' &&
+        item.stage !== 'closing_cancel'
+      ) {
+        return false;
+      }
+      if (breakdownFilter === 'paid' && !item.isPaid) return false;
+      if (breakdownFilter === 'after_sales' && !item.isAfterSales) return false;
+      if (q) {
+        const hay = `${item.customerName} ${item.phone} ${item.orderId} ${item.campaignName} ${item.repeatOriginLabel} ${item.handledBy}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activeBreakdown.items, breakdownFilter, breakdownSearch]);
 
   const filteredUnpaidItems = useMemo(() => {
     if (unpaidStageFilter === 'all') return liveDataset.unpaidPipeline.items;
@@ -369,6 +456,19 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
           <button
             type="button"
+            onClick={() => setActiveView('leads_breakdown')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
+              activeView === 'leads_breakdown'
+                ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-medium'
+            }`}
+          >
+            <PieChart className="w-3.5 h-3.5 text-[#127a60]" />
+            <span>Leads &amp; Chat Breakdown</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveView('unpaid_sop')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
               activeView === 'unpaid_sop'
@@ -598,10 +698,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 </p>
               </div>
 
-              {/* Stage 2: Order Masuk (Minat Beli / Draft CS) */}
+              {/* Stage 2: Closing (Isi Format Order) */}
               <div className="bg-sky-50/50 rounded-xl p-3.5 border border-sky-200/70">
                 <div className="flex items-center justify-between text-2xs font-semibold text-sky-800">
-                  <span>2. Order Masuk (Draft CS)</span>
+                  <span>2. Closing (Format Order)</span>
                   <span className="text-3xs font-mono bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
                     {formatPercent(
                       (liveDataset.funnel.totalInboundLeads || grandTotals.chats) > 0
@@ -616,14 +716,14 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   {formatNumber(liveDataset.funnel.totalOrdersCreated || grandTotals.chats)}
                 </div>
                 <p className="text-3xs text-sky-700 mt-1">
-                  Leads yang lanjut dibuatkan invoice oleh CS
+                  Sudah isi format order (masih ada potensi belum bayar)
                 </p>
               </div>
 
-              {/* Stage 3: Closing Paid Sales */}
+              {/* Stage 3: Paid (Valid Order) */}
               <div className="bg-emerald-50/60 rounded-xl p-3.5 border border-emerald-200/80">
                 <div className="flex items-center justify-between text-2xs font-semibold text-emerald-800">
-                  <span>3. Closing Paid (Sales)</span>
+                  <span>3. Paid (Valid Order)</span>
                   <span className="text-3xs font-mono bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
                     CVR {formatPercent(liveDataset.funnel.chatToSalesPct / 100, 1)}
                   </span>
@@ -632,7 +732,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   {formatNumber(liveDataset.funnel.totalPaidOrders || grandTotals.paid)}
                 </div>
                 <p className="text-3xs text-emerald-700 mt-1">
-                  Order → Paid: <strong>{formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}</strong> · {formatCurrencyIDR(grandTotals.revenue)}
+                  Closing → Paid: <strong>{formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}</strong> · {formatCurrencyIDR(grandTotals.revenue)}
                 </p>
               </div>
 
@@ -846,6 +946,501 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
           </div>
         </div>
       )}
+
+      {/* VIEW 1A: LEADS & CHAT BREAKDOWN (6 INDIKATOR DEA) */}
+      {activeView === 'leads_breakdown' && (() => {
+        const b = activeBreakdown;
+        const totalUniqueBuyers = b.newBuyerCount + b.repeatOrderCount;
+        const newBuyerPct = totalUniqueBuyers > 0 ? (b.newBuyerCount / totalUniqueBuyers) * 100 : 0;
+        const repeatBuyerPct = totalUniqueBuyers > 0 ? (b.repeatOrderCount / totalUniqueBuyers) * 100 : 0;
+        const totalBuyerRev = b.newBuyerRevenue + b.repeatOrderRevenue;
+        const repeatRevPct = totalBuyerRev > 0 ? (b.repeatOrderRevenue / totalBuyerRev) * 100 : 0;
+        const hotLeadsPct = b.totalChats > 0 ? (b.hotLeadsCount / b.totalChats) * 100 : 0;
+        const chatToClosingPct = b.totalChats > 0 ? (b.closingCount / b.totalChats) * 100 : 0;
+
+        return (
+          <div className="space-y-4">
+            {/* Header & Scope Controls */}
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                      <PieChart className="w-4 h-4 text-[#127a60]" />
+                      Leads &amp; Chat Breakdown (6 Indikator Team Dea)
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-semibold border ${
+                        isCheckingDb
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-[#127a60] border-emerald-200/80'
+                      }`}
+                    >
+                      <Database className={`w-3 h-3 ${isCheckingDb ? 'animate-pulse' : ''}`} />
+                      {isCheckingDb
+                        ? 'Mencocokkan Database 348K...'
+                        : `Cross-check Database 348K Aktif (${formatNumber(Object.keys(dbPhoneProfiles).length)} cocok)`}
+                    </span>
+                  </div>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Memecah seluruh chat &amp; pembeli pada periode terpilih ke 6 tahap: New Buyer, Repeat Order (termasuk pembeli lama marketplace di NocoDB 348K), Hot Leads, Closing, Paid, dan After Sales.
+                  </p>
+                </div>
+
+                {/* Scope Switcher */}
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80 self-start lg:self-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setBreakdownScope('all')}
+                    className={`px-3 py-1.5 rounded-lg text-2xs font-semibold transition ${
+                      breakdownScope === 'all'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Semua WA Commerce
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBreakdownScope('happiness')}
+                    className={`px-3 py-1.5 rounded-lg text-2xs font-semibold transition ${
+                      breakdownScope === 'happiness'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Khusus Happiness (Non-Ads)
+                  </button>
+                </div>
+              </div>
+
+              {/* Mini Funnel Flow Strip */}
+              <div className="flex flex-wrap items-center gap-2 text-2xs bg-slate-50/90 border border-slate-200/70 rounded-xl px-3.5 py-2.5">
+                <span className="font-semibold text-slate-700">Alur Konversi:</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 font-semibold text-slate-800 tabular-nums">
+                  Total Chat: {formatNumber(b.totalChats)}
+                </span>
+                <span className="text-slate-400">→</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 font-semibold text-amber-800 tabular-nums">
+                  Hot Leads: {formatNumber(b.hotLeadsCount)} ({formatPercent(hotLeadsPct / 100, 1)})
+                </span>
+                <span className="text-slate-400">→</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 font-semibold text-sky-800 tabular-nums">
+                  Closing: {formatNumber(b.closingCount)} ({formatPercent(chatToClosingPct / 100, 1)})
+                </span>
+                <span className="text-slate-400">→</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-semibold text-emerald-800 tabular-nums">
+                  Paid: {formatNumber(b.paidCount)} ({formatPercent(b.closingToPaidPct / 100, 1)})
+                </span>
+                <span className="text-slate-400">→</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 font-semibold text-teal-900 tabular-nums">
+                  After Sales: {formatNumber(b.afterSalesCount)} ({formatPercent(b.paidToAfterSalesPct / 100, 1)})
+                </span>
+              </div>
+
+              {/* 6 Indicator Cards (2x3 grid on desktop) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {/* 1. New Buyer */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBreakdownFilter(breakdownFilter === 'new_buyer' ? 'all' : 'new_buyer')
+                  }
+                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
+                    breakdownFilter === 'new_buyer'
+                      ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
+                      : 'bg-sky-50/40 border-sky-200/80 hover:bg-sky-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                      <UserPlus className="w-4 h-4 text-sky-600" />
+                      1. New Buyer
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                      {formatPercent(newBuyerPct / 100, 1)} pembeli
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
+                    {formatNumber(b.newBuyerCount)}{' '}
+                    <span className="text-xs font-medium text-slate-500">
+                      orang ({formatNumber(b.newBuyerOrders)} order)
+                    </span>
+                  </div>
+                  <div className="text-2xs font-semibold text-sky-800 mt-1 tabular-nums">
+                    Paid: {formatNumber(b.newBuyerPaidOrders)} order · {formatCurrencyIDR(b.newBuyerRevenue)}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-200/60">
+                    Pembeli baru — belum ada riwayat pembelian sebelumnya di database.
+                  </p>
+                </button>
+
+                {/* 2. Repeat Order */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBreakdownFilter(breakdownFilter === 'repeat_order' ? 'all' : 'repeat_order')
+                  }
+                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
+                    breakdownFilter === 'repeat_order'
+                      ? 'bg-violet-50 border-violet-400 ring-2 ring-violet-200'
+                      : 'bg-violet-50/40 border-violet-200/80 hover:bg-violet-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-900">
+                      <Repeat className="w-4 h-4 text-violet-600" />
+                      2. Repeat Order
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
+                      {formatPercent(repeatBuyerPct / 100, 1)} pembeli
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
+                    {formatNumber(b.repeatOrderCount)}{' '}
+                    <span className="text-xs font-medium text-slate-500">
+                      orang ({formatNumber(b.repeatOrderOrders)} order)
+                    </span>
+                  </div>
+                  <div className="text-2xs font-semibold text-violet-800 mt-1 tabular-nums flex flex-wrap items-center gap-1.5">
+                    <span>
+                      Paid: {formatNumber(b.repeatOrderPaidOrders)} · {formatCurrencyIDR(b.repeatOrderRevenue)}
+                    </span>
+                    {b.crossChannelRepeatCount > 0 && (
+                      <span className="text-3xs px-1.5 py-0.5 rounded bg-violet-200/70 text-violet-900 font-bold">
+                        {b.crossChannelRepeatCount} Ex-Marketplace
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-violet-200/60">
+                    Sudah pernah beli &amp; tercatat di database (Shopee/TikTok/WA sebelumnya).
+                  </p>
+                </button>
+
+                {/* 3. Hot Leads */}
+                <div className="text-left rounded-2xl p-4 border bg-amber-50/40 border-amber-200/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                      <Flame className="w-4 h-4 text-amber-600" />
+                      3. Hot Leads
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      {formatPercent(hotLeadsPct / 100, 1)} dr chat
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
+                    {formatNumber(b.hotLeadsCount)}{' '}
+                    <span className="text-xs font-medium text-slate-500">chat hangat</span>
+                  </div>
+                  <div className="text-2xs font-semibold text-amber-800 mt-1 tabular-nums">
+                    Total Chat Masuk: {formatNumber(b.totalChats)} · Lead Baru: {formatNumber(b.leadBaruChats)}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-amber-200/60">
+                    Chat berstatus <code className="font-mono text-amber-900">HOT_LEAD</code> di WACommerce pada periode terpilih.
+                  </p>
+                </div>
+
+                {/* 4. Closing (Format Order) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBreakdownFilter(
+                      breakdownFilter === 'closing_unpaid' ? 'all' : 'closing_unpaid'
+                    )
+                  }
+                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
+                    breakdownFilter === 'closing_unpaid'
+                      ? 'bg-cyan-50 border-cyan-400 ring-2 ring-cyan-200'
+                      : 'bg-cyan-50/40 border-cyan-200/80 hover:bg-cyan-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-900">
+                      <ClipboardCheck className="w-4 h-4 text-cyan-700" />
+                      4. Closing (Format Order)
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800">
+                      {formatPercent(chatToClosingPct / 100, 1)} dr chat
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
+                    {formatNumber(b.closingCount)}{' '}
+                    <span className="text-xs font-medium text-slate-500">order terbuat</span>
+                  </div>
+                  <div className="text-2xs font-semibold text-cyan-900 mt-1 tabular-nums">
+                    Paid: {formatNumber(b.paidCount)} · Pending: {formatNumber(b.closingPendingCount)} · Cancel: {formatNumber(b.closingCancelCount)}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-cyan-200/60">
+                    Sudah isi format order (masih ada potensi tidak bayar). Klik untuk lihat yg belum bayar.
+                  </p>
+                </button>
+
+                {/* 5. Paid (Valid Order) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBreakdownFilter(breakdownFilter === 'paid' ? 'all' : 'paid')
+                  }
+                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
+                    breakdownFilter === 'paid'
+                      ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-200'
+                      : 'bg-emerald-50/40 border-emerald-200/80 hover:bg-emerald-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                      <CheckCircle2 className="w-4 h-4 text-[#127a60]" />
+                      5. Paid (Valid Order)
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {formatPercent(b.closingToPaidPct / 100, 1)} dr closing
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-emerald-950 mt-1.5 tabular-nums">
+                    {formatNumber(b.paidCount)}{' '}
+                    <span className="text-xs font-medium text-emerald-700">valid order</span>
+                  </div>
+                  <div className="text-2xs font-bold text-[#127a60] mt-1 tabular-nums">
+                    Omzet Valid: {formatCurrencyIDR(b.paidRevenue)}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-emerald-200/60">
+                    Pesanan yang sudah dibayar lunas (status payment PAID).
+                  </p>
+                </button>
+
+                {/* 6. After Sales (Produk Sampai) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBreakdownFilter(breakdownFilter === 'after_sales' ? 'all' : 'after_sales')
+                  }
+                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
+                    breakdownFilter === 'after_sales'
+                      ? 'bg-teal-50 border-teal-400 ring-2 ring-teal-200'
+                      : 'bg-teal-50/40 border-teal-200/80 hover:bg-teal-50/80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                      <PackageCheck className="w-4 h-4 text-teal-700" />
+                      6. After Sales (Sampai)
+                    </span>
+                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">
+                      {formatPercent(b.paidToAfterSalesPct / 100, 1)} dr paid
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
+                    {formatNumber(b.afterSalesCount)}{' '}
+                    <span className="text-xs font-medium text-slate-500">paket diterima</span>
+                  </div>
+                  <div className="text-2xs font-semibold text-teal-800 mt-1 tabular-nums">
+                    Nilai: {formatCurrencyIDR(b.afterSalesRevenue)}
+                    {b.afterSalesChatCount > 0 && ` · Tag chat AFTER_SALES: ${b.afterSalesChatCount}`}
+                  </div>
+                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-teal-200/60">
+                    Produk sudah sampai ke customer (order PAID ber-resi ≥ 5 hari kirim).
+                  </p>
+                </button>
+              </div>
+
+              {/* New Buyer vs Repeat Order Ratio Bar */}
+              <div className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/80 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-2xs">
+                  <span className="font-bold text-slate-800">
+                    Komposisi Pembeli: New Buyer vs Repeat Order
+                  </span>
+                  <span className="text-slate-500 tabular-nums">
+                    Kontribusi Omzet Repeat Order:{' '}
+                    <strong className="text-violet-800">
+                      {formatPercent(repeatRevPct / 100, 1)}
+                    </strong>{' '}
+                    ({formatCurrencyIDR(b.repeatOrderRevenue)})
+                  </span>
+                </div>
+                <div className="h-3 rounded-full bg-slate-200 overflow-hidden flex">
+                  <div
+                    style={{ width: `${Math.max(newBuyerPct, totalUniqueBuyers > 0 ? 2 : 0)}%` }}
+                    className="bg-sky-500 transition-all"
+                    title={`New Buyer: ${b.newBuyerCount} (${newBuyerPct.toFixed(1)}%)`}
+                  />
+                  <div
+                    style={{ width: `${Math.max(repeatBuyerPct, b.repeatOrderCount > 0 ? 2 : 0)}%` }}
+                    className="bg-violet-600 transition-all"
+                    title={`Repeat Order: ${b.repeatOrderCount} (${repeatBuyerPct.toFixed(1)}%)`}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-sky-500" />
+                    New Buyer: <strong>{formatNumber(b.newBuyerCount)} orang</strong> ({formatPercent(newBuyerPct / 100, 1)})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-violet-600" />
+                    Repeat Order: <strong>{formatNumber(b.repeatOrderCount)} orang</strong> ({formatPercent(repeatBuyerPct / 100, 1)})
+                    {b.crossChannelRepeatCount > 0 && ` · ${b.crossChannelRepeatCount} dari Marketplace 348K`}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Detail Breakdown Table */}
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `Semua (${formatNumber(b.items.length)})` },
+                      { id: 'new_buyer', label: `New Buyer (${formatNumber(b.newBuyerOrders)})` },
+                      { id: 'repeat_order', label: `Repeat Order (${formatNumber(b.repeatOrderOrders)})` },
+                      {
+                        id: 'closing_unpaid',
+                        label: `Belum Bayar (${formatNumber(b.closingPendingCount + b.closingCancelCount)})`,
+                      },
+                      { id: 'paid', label: `Paid (${formatNumber(b.paidCount)})` },
+                      { id: 'after_sales', label: `After Sales (${formatNumber(b.afterSalesCount)})` },
+                    ] as { id: BreakdownFilterType; label: string }[]
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setBreakdownFilter(pill.id)}
+                      className={`px-2.5 py-1 rounded-lg text-2xs font-semibold border transition cursor-pointer ${
+                        breakdownFilter === pill.id
+                          ? 'bg-[#127a60] text-white border-[#127a60]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={breakdownSearch}
+                    onChange={(e) => setBreakdownSearch(e.target.value)}
+                    placeholder="Cari nama, WA, channel, CS..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[440px]">
+                <table className="w-full text-left text-xs text-slate-700">
+                  <thead className="bg-slate-50 sticky top-0 text-2xs uppercase tracking-wider text-slate-600 font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Customer &amp; WA</th>
+                      <th className="py-2.5 px-3">Kategori Pembeli</th>
+                      <th className="py-2.5 px-3">Tahap Funnel</th>
+                      <th className="py-2.5 px-3">Campaign &amp; CS</th>
+                      <th className="py-2.5 px-3 text-right">Nominal</th>
+                      <th className="py-2.5 px-3 text-center">Chat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredBreakdownItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-400">
+                          Tidak ada data order pada filter ini untuk periode terpilih.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBreakdownItems.slice(0, 80).map((item) => {
+                        const stageBadge =
+                          item.stage === 'after_sales'
+                            ? {
+                                label: 'After Sales · Sampai',
+                                cls: 'bg-teal-50 text-teal-800 border-teal-200',
+                              }
+                            : item.stage === 'paid'
+                            ? {
+                                label: 'Paid (Valid Order)',
+                                cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                              }
+                            : item.stage === 'closing_cancel'
+                            ? {
+                                label: 'Closing · Cancel',
+                                cls: 'bg-rose-50 text-rose-800 border-rose-200',
+                              }
+                            : {
+                                label: 'Closing · Pending',
+                                cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                              };
+
+                        return (
+                          <tr key={item.orderId} className="hover:bg-slate-50/80 transition">
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-slate-900">{item.customerName}</div>
+                              <div className="text-3xs font-mono text-slate-500">
+                                {item.phone} · {item.dateStr}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {item.buyerType === 'repeat_order' ? (
+                                <div className="flex flex-col items-start gap-0.5">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-bold bg-violet-100 text-violet-800 border border-violet-200">
+                                    <Repeat className="w-2.5 h-2.5" />
+                                    Repeat Order
+                                  </span>
+                                  <span className="text-3xs text-violet-700 font-medium">
+                                    {item.repeatOriginLabel}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                                  <UserPlus className="w-2.5 h-2.5" />
+                                  New Buyer
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-semibold border ${stageBadge.cls}`}
+                              >
+                                {stageBadge.label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="text-2xs font-medium text-slate-800 truncate max-w-[200px]">
+                                {item.campaignName}
+                              </div>
+                              <div className="text-3xs text-slate-500">
+                                CS: {item.handledBy} · {item.subChannel}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                              {formatCurrencyIDR(item.amount)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <a
+                                href={item.wacommerceChatUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-3xs font-semibold transition"
+                                title="Buka riwayat chat di WACommerce"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>Chat</span>
+                              </a>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {filteredBreakdownItems.length > 80 && (
+                <p className="text-3xs text-slate-400 text-right">
+                  Menampilkan 80 order terbaru dari {formatNumber(filteredBreakdownItems.length)} order. Gunakan kolom pencarian untuk mencari customer spesifik.
+                </p>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {/* VIEW 1B: FOLLOW-UP UNPAID PIPELINE (SOP TRI: 3 JAM, 12 JAM, <24 JAM -> CANCEL) */}
       {activeView === 'unpaid_sop' && (
