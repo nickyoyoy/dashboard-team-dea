@@ -633,7 +633,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                         <div className="font-semibold text-slate-900">{rec.nama}</div>
                         <div className="text-2xs text-slate-500 font-mono">{rec.kontak}</div>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="font-bold font-mono text-slate-900">
                           {formatCurrencyIDR(rec.totalBelanjaRp)}
                         </div>

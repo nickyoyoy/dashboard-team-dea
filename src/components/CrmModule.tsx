@@ -239,19 +239,19 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-700">
+          <table className="w-full text-left text-xs text-slate-700 min-w-[1020px]">
             <thead className="bg-slate-50/80 text-slate-500 text-2xs uppercase tracking-wider font-semibold border-b border-slate-200/80">
               <tr>
-                <th scope="col" className="py-3.5 px-5">Nama CS</th>
-                <th scope="col" className="py-3.5 px-3 text-center">Status Syarat</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Poin</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Omzet Valid</th>
-                <th scope="col" className="py-3.5 px-3 text-center">Tarif Omzet</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Komisi Omzet</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Bonus Conv</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Bonus Growth</th>
-                <th scope="col" className="py-3.5 px-3 text-right">Bruto</th>
-                <th scope="col" className="py-3.5 px-5 text-right">Bersih (Net)</th>
+                <th scope="col" className="py-3.5 px-5 whitespace-nowrap">Nama CS</th>
+                <th scope="col" className="py-3.5 px-3 text-center whitespace-nowrap">Status Syarat</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Poin</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Omzet Valid</th>
+                <th scope="col" className="py-3.5 px-3 text-center whitespace-nowrap">Tarif Omzet</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Komisi Omzet</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Bonus Conv</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Bonus Growth</th>
+                <th scope="col" className="py-3.5 px-3 text-right whitespace-nowrap">Bruto</th>
+                <th scope="col" className="py-3.5 px-5 text-right whitespace-nowrap">Bersih (Net)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -269,7 +269,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
 
                 return (
                   <tr key={cs.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3.5 px-5">
+                    <td className="py-3.5 px-5 whitespace-nowrap">
                       <div className="flex items-center gap-3">
                         <div
                           className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-100 flex items-center justify-center font-bold text-xs uppercase shrink-0"
@@ -286,7 +286,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-3 text-center">
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
                       {cs.syaratLolos ? (
                         <span className="inline-flex items-center gap-1 text-2xs px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
@@ -300,13 +300,13 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-medium text-slate-700 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap">
                       {formatNumber(cs.poin)}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right">
+                    <td className="py-3.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex flex-col items-end">
-                        <span className="font-bold text-slate-900 tabular-nums">
+                        <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatCurrencyIDR(cs.omzetValid)}
                         </span>
                         <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden mt-1">
@@ -318,7 +318,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-3 text-center">
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-xs border tabular-nums ${
                           cs.tarifOmzetPct >= 0.02
@@ -332,23 +332,23 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       </span>
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
                       {formatCurrencyIDR(cs.komisiOmzet)}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
                       {formatCurrencyIDR(cs.bonusConversion)}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-medium text-emerald-700 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-medium text-emerald-700 tabular-nums whitespace-nowrap">
                       {formatCurrencyIDR(cs.bonusGrowth)}
                     </td>
 
-                    <td className="py-3.5 px-3 text-right font-semibold text-slate-700 tabular-nums">
+                    <td className="py-3.5 px-3 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                       {formatCurrencyIDR(cs.bruto)}
                     </td>
 
-                    <td className="py-3.5 px-5 text-right font-bold text-[#127a60] text-sm tabular-nums">
+                    <td className="py-3.5 px-5 text-right font-bold text-[#127a60] text-sm tabular-nums whitespace-nowrap">
                       {formatCurrencyIDR(cs.bersih)}
                     </td>
                   </tr>
@@ -359,29 +359,29 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             {/* Table Footer with Verified Sum Parity */}
             <tfoot className="bg-slate-50/90 font-semibold border-t border-slate-200/90 text-slate-900">
               <tr>
-                <td className="py-3.5 px-5" colSpan={2}>
+                <td className="py-3.5 px-5 whitespace-nowrap" colSpan={2}>
                   Total CS ({summary.csList.length} orang)
                 </td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-slate-700 font-mono">
+                <td className="py-3.5 px-3 text-right tabular-nums text-slate-700 font-mono whitespace-nowrap">
                   {formatNumber(totalPoin)}
                 </td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono font-bold">
+                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono font-bold whitespace-nowrap">
                   {formatCurrencyIDR(totalOmzetValid)}
                 </td>
-                <td className="py-3.5 px-3 text-center text-slate-400">-</td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono">
+                <td className="py-3.5 px-3 text-center text-slate-400 whitespace-nowrap">-</td>
+                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
                   {formatCurrencyIDR(totalKomisiOmzet)}
                 </td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono">
+                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
                   {formatCurrencyIDR(totalBonusConv)}
                 </td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-emerald-700 font-mono">
+                <td className="py-3.5 px-3 text-right tabular-nums text-emerald-700 font-mono whitespace-nowrap">
                   {formatCurrencyIDR(totalBonusGrowth)}
                 </td>
-                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono">
+                <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
                   {formatCurrencyIDR(totalBrutoCs)}
                 </td>
-                <td className="py-3.5 px-5 text-right tabular-nums text-[#127a60] font-mono font-bold text-sm">
+                <td className="py-3.5 px-5 text-right tabular-nums text-[#127a60] font-mono font-bold text-sm whitespace-nowrap">
                   {formatCurrencyIDR(totalBersihCs)}
                 </td>
               </tr>

@@ -12,7 +12,8 @@ export function formatCurrencyIDR(val: number | null | undefined): string {
     maximumFractionDigits: 0,
   }).format(val);
 
-  return formatted.replace(/\s+/g, ' ');
+  // Use non-breaking space (\u00A0) so "Rp" and the amount never wrap onto separate lines
+  return formatted.replace(/\s+/g, '\u00A0');
 }
 
 export function formatNumber(val: number | null | undefined): string {

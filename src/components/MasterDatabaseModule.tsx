@@ -691,7 +691,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                           </button>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="font-bold text-slate-900 font-mono">
                           {formatCurrencyIDR(rec.totalBelanjaRp)}
                         </div>
