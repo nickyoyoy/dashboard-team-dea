@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import {
   ShieldCheck,
   Sparkles,
@@ -15,6 +16,15 @@ import {
   ListChecks,
   Square,
   AlertCircle,
+  Upload,
+  FileSpreadsheet,
+  Image as ImageIcon,
+  X,
+  Clock,
+  CalendarClock,
+  Play,
+  Trash2,
+  Database,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -40,6 +50,35 @@ interface BroadcastTemplate {
   tag: string;
   body: string;
 }
+
+interface BroadcastMedia {
+  filename: string;
+  mimetype: string;
+  sizeBytes: number;
+  dataBase64: string;
+  previewUrl: string;
+}
+
+interface BroadcastScheduleRow {
+  Id: number;
+  CampaignName: string;
+  ScheduledAt: string;
+  Status: 'SCHEDULED' | 'RUNNING' | 'DONE' | 'FAILED' | string;
+  DelayMinSec: number;
+  DelayMaxSec: number;
+  TotalTargets: number;
+  SentCount: number;
+  FailedCount: number;
+  HasMedia?: boolean;
+  MediaFilename?: string;
+  TemplateText?: string;
+  LastError?: string;
+}
+
+type AudienceSource = 'master-db' | 'import-file';
+type DelayPreset = 'random-safe' | '3' | '5' | '10' | '15' | 'custom';
+
+const MAX_BROADCAST_IMAGE_BYTES = 2.8 * 1024 * 1024;
 
 const PRESET_TEMPLATES: BroadcastTemplate[] = [
   {
@@ -81,10 +120,61 @@ function renderTemplate(template: string, rec?: MarketplaceCustomerRecord): stri
     .replace(/\{provinsi\}/gi, provinsi);
 }
 
+function normalizeIndoPhone(raw: unknown): string {
+  let str = String(raw ?? '').trim();
+  // Handle Excel scientific notation if any (e.g. 6.28123E+12)
+  if (/^\d+(\.\d+)?e\+\d+$/i.test(str)) {
+    const num = Number(str);
+    if (!isNaN(num)) str = Math.round(num).toString();
+  }
+  const digits = str.replace(/[^0-9]/g, '');
+  if (digits.length < 8) return '';
+  if (digits.startsWith('08')) return `628${digits.slice(2)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+function getDefaultScheduleDateTime(): string {
+  const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  d.setHours(9, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function formatDateTimeWIB(iso: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || '');
+      resolve(res.includes(',') ? res.split(',').pop() || '' : res);
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   onOpenInLiveChat,
 }) => {
-  // Target Audience Matrix state
+  // Audience source: Master DB vs Imported File
+  const [audienceSource, setAudienceSource] = useState<AudienceSource>('master-db');
+
+  // Target Audience Matrix state (Master DB)
   const [tahun, setTahun] = useState<TahunFilter>('loyal');
   const [tier, setTier] = useState<TierFilter>('all');
   const [marketplace, setMarketplace] = useState<string>('all');
@@ -93,16 +183,28 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [sort, setSort] = useState<SortOption>('-Total Belanja Rp');
   const [batchLimit, setBatchLimit] = useState<number>(50);
 
-  // Live target queue
-  const [targets, setTargets] = useState<MarketplaceCustomerRecord[]>([]);
+  // Imported file targets
+  const [importedTargets, setImportedTargets] = useState<MarketplaceCustomerRecord[]>([]);
+  const [importedFileName, setImportedFileName] = useState<string>('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Live target queue (Master DB)
+  const [dbTargets, setDbTargets] = useState<MarketplaceCustomerRecord[]>([]);
   const [totalMatched, setTotalMatched] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Template Studio state
+  // Template Studio + Media Image state
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(PRESET_TEMPLATES[0].id);
   const [messageTemplate, setMessageTemplate] = useState<string>(PRESET_TEMPLATES[0].body);
   const [copiedTemplate, setCopiedTemplate] = useState<boolean>(false);
+  const [broadcastMedia, setBroadcastMedia] = useState<BroadcastMedia | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Delay settings state
+  const [delayPreset, setDelayPreset] = useState<DelayPreset>('random-safe');
+  const [customDelaySec, setCustomDelaySec] = useState<number>(8);
 
   // Batch Live-Send state
   const [sentIds, setSentIds] = useState<Set<number>>(new Set());
@@ -112,6 +214,38 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     text: string;
   } | null>(null);
   const stopBatchRef = useRef<boolean>(false);
+
+  // Schedule Broadcast state
+  const [showScheduleForm, setShowScheduleForm] = useState<boolean>(false);
+  const [scheduleCampaignName, setScheduleCampaignName] = useState<string>('');
+  const [scheduleDateTime, setScheduleDateTime] = useState<string>(getDefaultScheduleDateTime);
+  const [isSavingSchedule, setIsSavingSchedule] = useState<boolean>(false);
+  const [schedules, setSchedules] = useState<BroadcastScheduleRow[]>([]);
+  const [isLoadingSchedules, setIsLoadingSchedules] = useState<boolean>(false);
+  const [runningScheduleId, setRunningScheduleId] = useState<number | null>(null);
+
+  // Active target list depends on selected source
+  const targets = audienceSource === 'import-file' ? importedTargets : dbTargets;
+
+  useEffect(() => {
+    return () => {
+      if (broadcastMedia?.previewUrl) {
+        URL.revokeObjectURL(broadcastMedia.previewUrl);
+      }
+    };
+  }, [broadcastMedia]);
+
+  const getDelayRange = (): { minSec: number; maxSec: number; label: string } => {
+    if (delayPreset === 'random-safe') {
+      return { minSec: 5, maxSec: 12, label: 'Acak Aman 5–12 detik' };
+    }
+    if (delayPreset === 'custom') {
+      const s = Math.max(2, Math.min(120, Number(customDelaySec) || 5));
+      return { minSec: s, maxSec: s, label: `${s} detik` };
+    }
+    const s = Number(delayPreset) || 5;
+    return { minSec: s, maxSec: s, label: `${s} detik` };
+  };
 
   const loadTargets = useCallback(async () => {
     setIsLoading(true);
@@ -128,7 +262,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         varian,
         q: '',
       });
-      setTargets(res.records);
+      setDbTargets(res.records);
       setTotalMatched(res.totalRows);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat target broadcast');
@@ -141,12 +275,212 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     loadTargets();
   }, [loadTargets]);
 
+  const loadSchedules = useCallback(async (silent = false) => {
+    if (!silent) setIsLoadingSchedules(true);
+    try {
+      const res = await fetch('/api/broadcast/schedules');
+      const json = await res.json();
+      if (res.ok && json.ok && Array.isArray(json.list)) {
+        setSchedules(json.list);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      if (!silent) setIsLoadingSchedules(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSchedules(false);
+  }, [loadSchedules]);
+
+  // Auto-trigger due schedules every 30s while Broadcast Center is open
+  useEffect(() => {
+    const checkDue = async () => {
+      const hasDue = schedules.some(
+        (s) => s.Status === 'SCHEDULED' && new Date(s.ScheduledAt).getTime() <= Date.now()
+      );
+      if (!hasDue) return;
+      try {
+        const res = await fetch('/api/broadcast/run-due');
+        const json = await res.json();
+        if (json.ok && json.executed > 0) {
+          loadSchedules(true);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const interval = setInterval(checkDue, 30000);
+    return () => clearInterval(interval);
+  }, [schedules, loadSchedules]);
+
+  // --- #6 Import Excel / CSV Handler ---
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImportError(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const sheetName = wb.SheetNames[0];
+      if (!sheetName) {
+        setImportError('File tidak memiliki sheet data.');
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName], {
+        defval: '',
+      });
+
+      if (rows.length === 0) {
+        setImportError('File kosong — pastikan baris pertama berisi header (Nama, WhatsApp).');
+        return;
+      }
+
+      const seenPhones = new Set<string>();
+      const parsed: MarketplaceCustomerRecord[] = [];
+
+      rows.forEach((row, idx) => {
+        const entries = Object.entries(row);
+        const findCol = (patterns: RegExp[]) => {
+          for (const p of patterns) {
+            const found = entries.find(([k]) => p.test(k.toLowerCase().trim()));
+            if (found && String(found[1] ?? '').trim() !== '') return String(found[1]).trim();
+          }
+          return '';
+        };
+
+        const rawPhone = findCol([
+          /whatsapp/,
+          /no\.?\s*wa/,
+          /^wa$/,
+          /kontak/,
+          /telepon/,
+          /telp/,
+          /phone/,
+          /hp/,
+          /nomor/,
+        ]);
+        const phone = normalizeIndoPhone(rawPhone);
+        if (!phone || seenPhones.has(phone)) return;
+        seenPhones.add(phone);
+
+        const nama =
+          findCol([/nama\s*cust/, /^nama$/, /name/, /pelanggan/, /customer/]) ||
+          `Customer ${parsed.length + 1}`;
+        const varianVal = findCol([/varian/, /produk/, /product/, /item/]) || 'Scentplus';
+        const mpVal = findCol([/marketplace/, /sumber/, /channel/, /source/]) || 'Import Excel';
+        const provVal = findCol([/provinsi/, /kota/, /city/, /daerah/]) || '-';
+
+        parsed.push({
+          id: 900000 + idx,
+          nama,
+          kontak: phone,
+          provinsi: provVal,
+          totalOrder: 1,
+          totalQty: 1,
+          totalBelanjaRp: 0,
+          produkFavorit: varianVal,
+          sumberMarketplace: mpVal,
+          tahunAktif: 'Import',
+          orderPertama: '-',
+          terakhirBelanja: '-',
+        });
+      });
+
+      if (parsed.length === 0) {
+        setImportError(
+          'Tidak ditemukan nomor WhatsApp valid. Pastikan ada kolom "WhatsApp" / "No WA" / "Kontak" dengan nomor HP.'
+        );
+        return;
+      }
+
+      setImportedTargets(parsed);
+      setImportedFileName(file.name);
+      setAudienceSource('import-file');
+      setSentIds(new Set());
+      setBatchStatusMsg({
+        tone: 'emerald',
+        text: `Berhasil import ${formatNumber(parsed.length)} kontak WhatsApp unik dari "${file.name}"!`,
+      });
+    } catch (err: unknown) {
+      setImportError(
+        err instanceof Error ? err.message : 'Gagal membaca file Excel/CSV. Pastikan format valid.'
+      );
+    }
+  };
+
+  const handleDownloadImportTemplate = () => {
+    const sample = [
+      {
+        Nama: 'Budi Santoso',
+        WhatsApp: '081234567890',
+        Varian: 'HRNY-SID-EFF-35ML',
+        Marketplace: 'WhatsApp',
+        Provinsi: 'JAWA BARAT',
+      },
+      {
+        Nama: 'Siti Aminah',
+        WhatsApp: '6285678901234',
+        Varian: 'DOM-50-HRNY-35ML',
+        Marketplace: 'Shopee',
+        Provinsi: 'DKI JAKARTA',
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sample);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'TargetBroadcast');
+    XLSX.writeFile(wb, 'template_import_broadcast_scentplus.xlsx');
+  };
+
+  // --- #7 Broadcast Image Media Handler ---
+  const handleSelectBroadcastMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: 'Format media broadcast harus berupa gambar (JPG, PNG, atau WEBP).',
+      });
+      return;
+    }
+
+    if (file.size > MAX_BROADCAST_IMAGE_BYTES) {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: `Ukuran gambar ${(file.size / (1024 * 1024)).toFixed(2)} MB terlalu besar. Maksimal 2,8 MB.`,
+      });
+      return;
+    }
+
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const previewUrl = URL.createObjectURL(file);
+      setBroadcastMedia({
+        filename: file.name,
+        mimetype: file.type || 'image/jpeg',
+        sizeBytes: file.size,
+        dataBase64,
+        previewUrl,
+      });
+    } catch (err: unknown) {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal memuat file gambar',
+      });
+    }
+  };
+
   const handleSelectPreset = (tpl: BroadcastTemplate) => {
     setSelectedTemplateId(tpl.id);
     setMessageTemplate(tpl.body);
   };
 
-  // Open single contact directly in Live Chats & Inbox (never personal WhatsApp!)
+  // Open single contact directly in Live Chats & Inbox
   const handleOpenSingleInLiveChat = (rec: MarketplaceCustomerRecord, idx: number) => {
     const queue = targets.map((t) => ({
       waId: t.kontak,
@@ -162,20 +496,21 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     });
   };
 
-  // Open entire batch queue inside Live Chats & Inbox
   const handleOpenBatchQueueInLiveChat = () => {
     if (targets.length === 0) return;
     handleOpenSingleInLiveChat(targets[0], 0);
   };
 
-  // Direct sequential batch send via WA Business Tri (WAHA) with safe 4s delay
+  // --- #7 + #8 Direct Sequential Batch Send (Supports Image + Custom/Random Delay) ---
   const handleSendBatchDirectly = async () => {
     if (targets.length === 0 || isSendingBatch) return;
+    const { minSec, maxSec, label } = getDelayRange();
+
     setIsSendingBatch(true);
     stopBatchRef.current = false;
     setBatchStatusMsg({
       tone: 'emerald',
-      text: `Memulai pengiriman batch via WhatsApp Business Tri (jeda aman 4 detik/pesan)...`,
+      text: `Memulai broadcast ${broadcastMedia ? 'gambar + teks' : 'teks'} via WA Business Tri (jeda ${label})...`,
     });
 
     let successCount = 0;
@@ -191,14 +526,29 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       const rec = targets[i];
       if (sentIds.has(rec.id)) continue;
 
+      const rendered = renderTemplate(messageTemplate, rec);
+      const reqBody = broadcastMedia
+        ? {
+            type: 'image',
+            waId: rec.kontak,
+            caption: rendered,
+            file: {
+              mimetype: broadcastMedia.mimetype,
+              filename: broadcastMedia.filename,
+              data: broadcastMedia.dataBase64,
+            },
+          }
+        : {
+            type: 'text',
+            waId: rec.kontak,
+            text: rendered,
+          };
+
       try {
         const res = await fetch('/api/waha/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            waId: rec.kontak,
-            text: renderTemplate(messageTemplate, rec),
-          }),
+          body: JSON.stringify(reqBody),
         });
         const data = await res.json();
 
@@ -216,14 +566,22 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           next.add(rec.id);
           return next;
         });
-        setBatchStatusMsg({
-          tone: 'emerald',
-          text: `Mengirim via WA Business Tri: ${successCount}/${targets.length} terkirim...`,
-        });
 
-        // Safe anti-banned spacing (4 seconds between messages)
-        if (i < targets.length - 1) {
-          await new Promise((r) => setTimeout(r, 4000));
+        if (i < targets.length - 1 && !stopBatchRef.current) {
+          const waitSec =
+            minSec === maxSec
+              ? minSec
+              : Math.floor(minSec + Math.random() * (maxSec - minSec + 1));
+          setBatchStatusMsg({
+            tone: 'emerald',
+            text: `Terkirim ${successCount}/${targets.length} (barusan: ${rec.nama}). Menunggu jeda ${waitSec} detik sebelum target berikutnya...`,
+          });
+          await new Promise((r) => setTimeout(r, waitSec * 1000));
+        } else {
+          setBatchStatusMsg({
+            tone: 'emerald',
+            text: `Selesai! ${successCount}/${targets.length} pesan berhasil dikirim via WA Business Tri.`,
+          });
         }
       } catch (err: unknown) {
         setBatchStatusMsg({
@@ -235,6 +593,104 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
 
     setIsSendingBatch(false);
+  };
+
+  // --- #9 Save Scheduled Broadcast to NocoDB ---
+  const handleCreateSchedule = async () => {
+    if (targets.length === 0 || isSavingSchedule) return;
+    if (!scheduleDateTime) {
+      setBatchStatusMsg({ tone: 'rose', text: 'Pilih tanggal dan jam kirim terlebih dahulu.' });
+      return;
+    }
+
+    const { minSec, maxSec } = getDelayRange();
+    setIsSavingSchedule(true);
+    setBatchStatusMsg(null);
+    try {
+      const res = await fetch('/api/broadcast/schedules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaignName:
+            scheduleCampaignName.trim() ||
+            `Broadcast ${targets.length} Kontak (${
+              audienceSource === 'import-file' ? importedFileName || 'Import' : 'Master DB'
+            })`,
+          scheduledAt: new Date(scheduleDateTime).toISOString(),
+          delayMinSec: minSec,
+          delayMaxSec: maxSec,
+          templateText: messageTemplate,
+          media: broadcastMedia
+            ? {
+                filename: broadcastMedia.filename,
+                mimetype: broadcastMedia.mimetype,
+                data: broadcastMedia.dataBase64,
+              }
+            : null,
+          targets,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setBatchStatusMsg({
+          tone: 'rose',
+          text: json.error || `Gagal menyimpan jadwal broadcast (HTTP ${res.status})`,
+        });
+        return;
+      }
+
+      setShowScheduleForm(false);
+      setScheduleCampaignName('');
+      setBatchStatusMsg({
+        tone: 'emerald',
+        text: `Jadwal broadcast berhasil disimpan untuk ${formatDateTimeWIB(
+          new Date(scheduleDateTime).toISOString()
+        )} WIB!`,
+      });
+      loadSchedules(false);
+    } catch (err: unknown) {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan jadwal broadcast',
+      });
+    } finally {
+      setIsSavingSchedule(false);
+    }
+  };
+
+  const handleRunScheduleNow = async (id: number) => {
+    if (runningScheduleId !== null) return;
+    setRunningScheduleId(id);
+    try {
+      const res = await fetch(`/api/broadcast/run-due?id=${id}`);
+      const json = await res.json();
+      if (json.ok) {
+        setBatchStatusMsg({
+          tone: 'emerald',
+          text: `Eksekusi jadwal #${id}: ${json.sentCount}/${json.totalTargets} terkirim (Status: ${json.status}).`,
+        });
+      } else {
+        setBatchStatusMsg({
+          tone: 'rose',
+          text: json.error || 'Gagal menjalankan jadwal broadcast.',
+        });
+      }
+      loadSchedules(false);
+    } finally {
+      setRunningScheduleId(null);
+    }
+  };
+
+  const handleDeleteSchedule = async (id: number) => {
+    try {
+      const res = await fetch(`/api/broadcast/schedules?id=${id}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.ok) {
+        setSchedules((prev) => prev.filter((s) => s.Id !== id));
+      }
+    } catch {
+      // ignore
+    }
   };
 
   const handleExportBroadcastCsv = () => {
@@ -278,17 +734,33 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Hidden File Inputs */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        onChange={handleImportFile}
+        className="hidden"
+      />
+      <input
+        ref={mediaInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleSelectBroadcastMedia}
+        className="hidden"
+      />
+
       {/* SOP Anti-Banned Top Banner */}
       <div className="bg-emerald-50/90 border border-emerald-200/80 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="w-5 h-5 text-[#127a60] shrink-0 mt-0.5" />
           <div>
             <div className="text-xs font-bold text-emerald-950">
-              Terhubung Langsung ke WhatsApp Business Tri (Tanpa WA Pribadi)
+              Broadcast Center Pro · WA Business Tri (Import Excel/CSV · Gambar · Jeda Aman · Jadwal Otomatis)
             </div>
             <p className="text-2xs text-emerald-800 mt-0.5">
-              Setelah Target Audience &amp; Template siap, kamu bisa <strong>Buka Antrean di Live Chat</strong>{' '}
-              atau <strong>Kirim Batch Langsung via WA Business Tri</strong> dengan jeda aman otomatis 4 detik/pesan.
+              Bisa kirim ke target <strong>Master DB 252K</strong> atau <strong>Import File Excel/CSV baru</strong>,
+              lampirkan gambar promo, atur jeda antar pesan, dan jadwalkan kirim besok / minggu depan.
             </p>
           </div>
         </div>
@@ -314,18 +786,29 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{batchStatusMsg.text}</span>
           </div>
-          {isSendingBatch && (
-            <button
-              type="button"
-              onClick={() => {
-                stopBatchRef.current = true;
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-2xs font-semibold shrink-0"
-            >
-              <Square className="w-3 h-3" />
-              <span>Stop</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {isSendingBatch && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopBatchRef.current = true;
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-2xs font-semibold"
+              >
+                <Square className="w-3 h-3" />
+                <span>Stop</span>
+              </button>
+            )}
+            {!isSendingBatch && (
+              <button
+                type="button"
+                onClick={() => setBatchStatusMsg(null)}
+                className="opacity-60 hover:opacity-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -333,144 +816,273 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Step 1 + Step 2: Audience & Template */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Step 1: Audience Target Matrix */}
+          {/* Step 1: Audience Source (Master DB vs Import Excel/CSV) */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-[#127a60]" />
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  1. Target Audience Matrix (252K Master DB)
+                  1. Sumber Target Broadcast
                 </h3>
               </div>
-              <span className="text-2xs font-mono font-bold text-[#127a60] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/80">
-                {isLoading ? 'Menghitung...' : `${formatNumber(totalMatched)} customer cocok`}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <select
-                value={tahun}
-                onChange={(e) => setTahun(e.target.value as TahunFilter)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-              >
-                <option value="loyal">Prioritas 1: Loyal 2024 &amp; 2025 (2.905)</option>
-                <option value="2025">Prioritas 2: Aktif 2025 (22.631)</option>
-                <option value="2025_only">Baru di 2025 Saja (19.726)</option>
-                <option value="2024_only">Prioritas 3: Win-Back 2024 (229.684)</option>
-                <option value="all">Semua Tahun (252.315)</option>
-              </select>
-
-              <select
-                value={tier}
-                onChange={(e) => setTier(e.target.value as TierFilter)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-              >
-                <option value="all">Semua Tier Belanja</option>
-                <option value="top">Top Spender (≥ Rp 5 Juta)</option>
-                <option value="high">High Spender (Rp 3 – 5 Juta)</option>
-                <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
-                <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
-              </select>
-
-              <select
-                value={marketplace}
-                onChange={(e) => setMarketplace(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-              >
-                <option value="all">Semua Marketplace</option>
-                {MARKETPLACE_OPTIONS.map((mp) => (
-                  <option key={mp} value={mp}>
-                    {mp}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={provinsi}
-                onChange={(e) => setProvinsi(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-              >
-                <option value="all">Semua Provinsi (33)</option>
-                {INDONESIA_PROVINCES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={varian}
-                onChange={(e) => setVarian(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-              >
-                <option value="all">Semua Varian Parfum</option>
-                {POPULAR_VARIANTS.map((v) => (
-                  <option key={v.value} value={v.value}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={batchLimit}
-                  onChange={(e) => setBatchLimit(Number(e.target.value))}
-                  className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-                >
-                  <option value={25}>Batch: 25 Kontak (Sangat Aman)</option>
-                  <option value={50}>Batch: 50 Kontak (Aman)</option>
-                  <option value={100}>Batch: 100 Kontak (Standar Harian)</option>
-                  <option value={200}>Batch: 200 Kontak (Split 2 CS)</option>
-                </select>
+              {/* Source Switcher Pills */}
+              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
                 <button
                   type="button"
-                  onClick={loadTargets}
-                  disabled={isLoading}
-                  className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
-                  title="Muat ulang daftar target"
+                  onClick={() => setAudienceSource('master-db')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-2xs font-semibold transition ${
+                    audienceSource === 'master-db'
+                      ? 'bg-[#127a60] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                  <Database className="w-3 h-3" />
+                  <span>Master DB (252K)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAudienceSource('import-file')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-2xs font-semibold transition ${
+                    audienceSource === 'import-file'
+                      ? 'bg-[#127a60] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3 h-3" />
+                  <span>
+                    Import Excel / CSV
+                    {importedTargets.length > 0 ? ` (${importedTargets.length})` : ''}
+                  </span>
                 </button>
               </div>
             </div>
 
-            {batchLimit > 100 && (
-              <div className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>
-                  Batch 200 kontak sebaiknya dibagi ke minimal <strong>2 nomor WA CS</strong> agar
-                  tetap aman.
-                </span>
+            {audienceSource === 'master-db' ? (
+              <>
+                <div className="flex items-center justify-between text-2xs">
+                  <span className="text-slate-500">Filter langsung dari 252.315 customer NocoDB</span>
+                  <span className="font-mono font-bold text-[#127a60] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/80">
+                    {isLoading ? 'Menghitung...' : `${formatNumber(totalMatched)} customer cocok`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={tahun}
+                    onChange={(e) => setTahun(e.target.value as TahunFilter)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="loyal">Prioritas 1: Loyal 2024 &amp; 2025 (2.905)</option>
+                    <option value="2025">Prioritas 2: Aktif 2025 (22.631)</option>
+                    <option value="2025_only">Baru di 2025 Saja (19.726)</option>
+                    <option value="2024_only">Prioritas 3: Win-Back 2024 (229.684)</option>
+                    <option value="all">Semua Tahun (252.315)</option>
+                  </select>
+
+                  <select
+                    value={tier}
+                    onChange={(e) => setTier(e.target.value as TierFilter)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="all">Semua Tier Belanja</option>
+                    <option value="top">Top Spender (≥ Rp 5 Juta)</option>
+                    <option value="high">High Spender (Rp 3 – 5 Juta)</option>
+                    <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
+                    <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
+                  </select>
+
+                  <select
+                    value={marketplace}
+                    onChange={(e) => setMarketplace(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="all">Semua Marketplace</option>
+                    {MARKETPLACE_OPTIONS.map((mp) => (
+                      <option key={mp} value={mp}>
+                        {mp}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={provinsi}
+                    onChange={(e) => setProvinsi(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="all">Semua Provinsi (33)</option>
+                    {INDONESIA_PROVINCES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={varian}
+                    onChange={(e) => setVarian(e.target.value)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="all">Semua Varian Parfum</option>
+                    {POPULAR_VARIANTS.map((v) => (
+                      <option key={v.value} value={v.value}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={batchLimit}
+                      onChange={(e) => setBatchLimit(Number(e.target.value))}
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                    >
+                      <option value={25}>Batch: 25 Kontak (Sangat Aman)</option>
+                      <option value={50}>Batch: 50 Kontak (Aman)</option>
+                      <option value={100}>Batch: 100 Kontak (Standar Harian)</option>
+                      <option value={200}>Batch: 200 Kontak (Split 2 CS)</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={loadTargets}
+                      disabled={isLoading}
+                      className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
+                      title="Muat ulang daftar target"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {batchLimit > 100 && (
+                  <div className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      Batch 200 kontak sebaiknya gunakan jeda <strong>Acak Aman (5–12 detik)</strong>{' '}
+                      atau dibagi ke 2 jadwal berbeda.
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              /* Import Excel / CSV Panel */
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl border-2 border-dashed border-emerald-200 bg-emerald-50/30 flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#127a60] flex items-center justify-center shrink-0">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">
+                        {importedFileName
+                          ? `File aktif: ${importedFileName} (${formatNumber(
+                              importedTargets.length
+                            )} kontak)`
+                          : 'Upload File Excel (.xlsx / .xls) atau CSV'}
+                      </div>
+                      <p className="text-2xs text-slate-500 mt-0.5">
+                        Wajib punya kolom <strong>Nama</strong> &amp; <strong>WhatsApp</strong>{' '}
+                        (otomatis ubah 08 → 628 &amp; hapus duplikat).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => importInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-2xs font-semibold transition"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Pilih File</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadImportTemplate}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-semibold transition"
+                      title="Download contoh file Excel siap isi"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Template</span>
+                    </button>
+                  </div>
+                </div>
+
+                {importError && (
+                  <div className="text-2xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{importError}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Step 2: Copywriting Template Studio */}
+          {/* Step 2: Copywriting Template Studio + Media Gambar */}
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#127a60]" />
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  2. Template Copywriting Personal
+                  2. Template Copywriting &amp; Media Gambar
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(messageTemplate);
-                  setCopiedTemplate(true);
-                  setTimeout(() => setCopiedTemplate(false), 1500);
-                }}
-                className="inline-flex items-center gap-1 text-2xs text-slate-500 hover:text-[#127a60] font-semibold"
-              >
-                {copiedTemplate ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedTemplate ? 'Disalin' : 'Salin Template'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => mediaInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#127a60] border border-emerald-200 text-2xs font-semibold transition"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>{broadcastMedia ? 'Ganti Gambar' : 'Tambah Gambar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(messageTemplate);
+                    setCopiedTemplate(true);
+                    setTimeout(() => setCopiedTemplate(false), 1500);
+                  }}
+                  className="inline-flex items-center gap-1 text-2xs text-slate-500 hover:text-[#127a60] font-semibold"
+                >
+                  {copiedTemplate ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedTemplate ? 'Disalin' : 'Salin'}</span>
+                </button>
+              </div>
             </div>
+
+            {/* Uploaded Broadcast Image Strip */}
+            {broadcastMedia && (
+              <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={broadcastMedia.previewUrl}
+                    alt="Media Broadcast"
+                    className="w-12 h-12 rounded-lg object-cover border border-emerald-200 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {broadcastMedia.filename}
+                    </div>
+                    <div className="text-3xs text-emerald-700">
+                      Gambar aktif · {(broadcastMedia.sizeBytes / 1024).toFixed(0)} KB · Teks di
+                      bawah akan dikirim sebagai caption
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBroadcastMedia(null)}
+                  className="p-1.5 rounded-lg hover:bg-rose-100 text-slate-500 hover:text-rose-700 shrink-0"
+                  title="Hapus gambar broadcast"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-1.5">
               {PRESET_TEMPLATES.map((tpl) => {
@@ -493,7 +1105,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             </div>
 
             <textarea
-              rows={6}
+              rows={5}
               value={messageTemplate}
               onChange={(e) => setMessageTemplate(e.target.value)}
               className="w-full p-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60] leading-relaxed"
@@ -513,37 +1125,151 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Live WhatsApp Preview + Direct Live Chat Launch Actions */}
+        {/* Right Column: Live WhatsApp Preview + Delay Control + Send / Schedule Actions */}
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-col">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-              Preview &amp; Eksekusi ke Live Chat
+              Preview &amp; Eksekusi Broadcast
             </h3>
             <span className="text-3xs text-slate-400">
               Contoh: {previewRecord ? previewRecord.nama : 'Andi (Sample)'}
             </span>
           </div>
 
-          <div className="flex-1 rounded-2xl bg-[#EFEAE2] border border-slate-200/80 p-4 flex flex-col justify-between min-h-[280px]">
-            <div className="bg-[#D9FDD3] text-slate-900 rounded-2xl rounded-tr-sm p-3.5 text-xs shadow-2xs whitespace-pre-wrap leading-relaxed self-end max-w-[92%] border border-emerald-200/60">
-              {renderTemplate(messageTemplate, previewRecord)}
-              <div className="text-right text-3xs text-emerald-700/70 mt-1.5">09:45 ✓✓</div>
+          <div className="flex-1 rounded-2xl bg-[#EFEAE2] border border-slate-200/80 p-4 flex flex-col justify-between min-h-[300px]">
+            {/* WhatsApp Preview Bubble (with optional image) */}
+            <div className="bg-[#D9FDD3] text-slate-900 rounded-2xl rounded-tr-sm p-3 text-xs shadow-2xs self-end max-w-[92%] border border-emerald-200/60 space-y-2">
+              {broadcastMedia && (
+                <img
+                  src={broadcastMedia.previewUrl}
+                  alt="Preview Gambar Broadcast"
+                  className="rounded-xl max-h-48 w-full object-cover border border-black/10"
+                />
+              )}
+              <div className="whitespace-pre-wrap leading-relaxed">
+                {renderTemplate(messageTemplate, previewRecord)}
+              </div>
+              <div className="text-right text-3xs text-emerald-700/70">09:45 ✓✓</div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-black/5 space-y-2">
-              <button
-                type="button"
-                onClick={handleSendBatchDirectly}
-                disabled={targets.length === 0 || isSendingBatch}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {isSendingBatch
-                    ? 'Sedang Mengirim ke Live Chat...'
-                    : `Kirim Batch ke Live Chat (${targets.length} Kontak)`}
-                </span>
-              </button>
+            {/* Delay Settings + Action Buttons */}
+            <div className="mt-4 pt-3 border-t border-black/10 space-y-2.5">
+              {/* #8 Pengaturan Jeda Waktu Antar Pesan */}
+              <div className="bg-white/90 rounded-xl p-2.5 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-2xs font-bold text-slate-700">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-[#127a60]" />
+                    Jeda Waktu Antar Pesan:
+                  </span>
+                  <span className="text-[#127a60] font-mono">{getDelayRange().label}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={delayPreset}
+                    onChange={(e) => setDelayPreset(e.target.value as DelayPreset)}
+                    className="flex-1 px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#127a60]"
+                  >
+                    <option value="random-safe">Acak Aman (5–12 detik) — Rekomendasi</option>
+                    <option value="3">Cepat (3 detik)</option>
+                    <option value="5">Standar (5 detik)</option>
+                    <option value="10">Santai (10 detik)</option>
+                    <option value="15">Ekstra Aman (15 detik)</option>
+                    <option value="custom">Atur Manual (Custom detik)</option>
+                  </select>
+                  {delayPreset === 'custom' && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input
+                        type="number"
+                        min={2}
+                        max={120}
+                        value={customDelaySec}
+                        onChange={(e) => setCustomDelaySec(Number(e.target.value))}
+                        className="w-16 px-2 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                      />
+                      <span className="text-3xs text-slate-500">dtk</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* #9 Schedule Broadcast Form (Collapsible) */}
+              {showScheduleForm && (
+                <div className="bg-white rounded-xl p-3 border border-emerald-300 shadow-2xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-2xs font-bold text-slate-900 inline-flex items-center gap-1.5">
+                      <CalendarClock className="w-3.5 h-3.5 text-[#127a60]" />
+                      Jadwalkan Broadcast Otomatis
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowScheduleForm(false)}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={scheduleCampaignName}
+                    onChange={(e) => setScheduleCampaignName(e.target.value)}
+                    placeholder="Nama Campaign (contoh: Promo Payday Besok)"
+                    className="w-full px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:border-[#127a60]"
+                  />
+                  <div className="space-y-1">
+                    <label className="text-3xs font-semibold text-slate-500">
+                      Tanggal &amp; Jam Kirim (WIB):
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={scheduleDateTime}
+                      onChange={(e) => setScheduleDateTime(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-800 font-mono focus:outline-none focus:border-[#127a60]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSavingSchedule || targets.length === 0}
+                    onClick={handleCreateSchedule}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#127a60] hover:bg-[#0D5C48] text-white text-2xs font-semibold transition disabled:opacity-50"
+                  >
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    <span>
+                      {isSavingSchedule
+                        ? 'Menyimpan Jadwal...'
+                        : `Simpan Jadwal (${targets.length} Kontak)`}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Primary Action Buttons */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleSendBatchDirectly}
+                  disabled={targets.length === 0 || isSendingBatch}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {isSendingBatch ? 'Mengirim...' : `Kirim Sekarang (${targets.length})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleForm((v) => !v)}
+                  disabled={targets.length === 0 || isSendingBatch}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+                    showScheduleForm
+                      ? 'bg-emerald-900 text-white border-emerald-900'
+                      : 'bg-white hover:bg-emerald-50 text-[#127a60] border-emerald-300'
+                  }`}
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>Jadwalkan</span>
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -571,27 +1297,157 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         </div>
       </div>
 
-      {/* Step 3: Interactive Batch Queue */}
+      {/* Step 3: Scheduled Broadcasts Tracker */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-[#127a60]" />
+            <h3 className="text-xs font-bold text-slate-900">
+              3. Jadwal Broadcast Tersimpan ({schedules.length})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadSchedules(false)}
+            disabled={isLoadingSchedules}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-2xs font-semibold"
+          >
+            <RefreshCw className={`w-3 h-3 ${isLoadingSchedules ? 'animate-spin' : ''}`} />
+            <span>Refresh Jadwal</span>
+          </button>
+        </div>
+
+        {schedules.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-400">
+            Belum ada broadcast terjadwal. Klik tombol <strong>Jadwalkan</strong> di atas untuk
+            mengatur broadcast besok atau minggu depan.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr className="border-b border-slate-200/80 bg-slate-50/40 text-3xs uppercase tracking-wider text-slate-500 font-semibold">
+                  <th className="py-2.5 px-4">Campaign</th>
+                  <th className="py-2.5 px-3">Jadwal Kirim (WIB)</th>
+                  <th className="py-2.5 px-3">Jeda</th>
+                  <th className="py-2.5 px-3">Progres</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {schedules.map((sch) => (
+                  <tr key={sch.Id} className="hover:bg-slate-50/80">
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                        <span>{sch.CampaignName}</span>
+                        {sch.HasMedia && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-semibold">
+                            Gambar
+                          </span>
+                        )}
+                      </div>
+                      {sch.LastError && (
+                        <div className="text-3xs text-rose-600 truncate max-w-[260px]">
+                          {sch.LastError}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-2xs text-slate-700 whitespace-nowrap">
+                      {formatDateTimeWIB(sch.ScheduledAt)}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-2xs text-slate-600 whitespace-nowrap">
+                      {sch.DelayMinSec === sch.DelayMaxSec
+                        ? `${sch.DelayMinSec} dtk`
+                        : `${sch.DelayMinSec}–${sch.DelayMaxSec} dtk`}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-2xs text-slate-800 whitespace-nowrap">
+                      <strong>{sch.SentCount || 0}</strong> / {sch.TotalTargets || 0}
+                      {sch.FailedCount > 0 && (
+                        <span className="text-rose-600 ml-1">({sch.FailedCount} gagal)</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-3xs font-bold border ${
+                          sch.Status === 'DONE'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : sch.Status === 'RUNNING'
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : sch.Status === 'FAILED'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {sch.Status === 'DONE'
+                          ? 'Selesai'
+                          : sch.Status === 'RUNNING'
+                          ? 'Sedang Kirim'
+                          : sch.Status === 'FAILED'
+                          ? 'Gagal'
+                          : 'Terjadwal'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {(sch.Status === 'SCHEDULED' || sch.Status === 'FAILED') && (
+                          <button
+                            type="button"
+                            disabled={runningScheduleId !== null}
+                            onClick={() => handleRunScheduleNow(sch.Id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200 text-3xs font-semibold transition disabled:opacity-50"
+                            title="Jalankan jadwal ini sekarang"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>
+                              {runningScheduleId === sch.Id ? 'Jalan...' : 'Jalankan'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSchedule(sch.Id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                          title="Hapus jadwal"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Step 4: Interactive Batch Queue */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-[#127a60]" />
             <h3 className="text-xs font-bold text-slate-900">
-              3. Antrean Batch Siap Kirim ({targets.length} Customer Teratas)
+              4. Antrean Target Siap Kirim ({targets.length} Kontak{' '}
+              {audienceSource === 'import-file' ? 'dari File Import' : 'Teratas Master DB'})
             </h3>
           </div>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as SortOption)}
-            className="px-2.5 py-1 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium"
-          >
-            <option value="-Total Belanja Rp">Prioritas: Belanja Tertinggi</option>
-            <option value="-Total Order">Prioritas: Order Terbanyak</option>
-            <option value="-Terakhir Belanja">Prioritas: Paling Baru Belanja</option>
-          </select>
+          {audienceSource === 'master-db' && (
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortOption)}
+              className="px-2.5 py-1 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium"
+            >
+              <option value="-Total Belanja Rp">Prioritas: Belanja Tertinggi</option>
+              <option value="-Total Order">Prioritas: Order Terbanyak</option>
+              <option value="-Terakhir Belanja">Prioritas: Paling Baru Belanja</option>
+            </select>
+          )}
         </div>
 
-        {errorMsg && <div className="p-3 text-xs text-rose-700 bg-rose-50">{errorMsg}</div>}
+        {errorMsg && audienceSource === 'master-db' && (
+          <div className="p-3 text-xs text-rose-700 bg-rose-50">{errorMsg}</div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -606,7 +1462,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {isLoading ? (
+              {audienceSource === 'master-db' && isLoading ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
                     Memuat antrean target dari Master Database...
@@ -615,7 +1471,9 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               ) : targets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    Tidak ada customer yang cocok dengan filter target ini.
+                    {audienceSource === 'import-file'
+                      ? 'Belum ada file Excel/CSV yang di-upload. Klik tombol "Pilih File" di atas.'
+                      : 'Tidak ada customer yang cocok dengan filter target ini.'}
                   </td>
                 </tr>
               ) : (
@@ -634,14 +1492,22 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                         <div className="text-2xs text-slate-500 font-mono">{rec.kontak}</div>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-bold font-mono text-slate-900">
-                          {formatCurrencyIDR(rec.totalBelanjaRp)}
-                        </div>
-                        <span
-                          className={`inline-block mt-0.5 text-3xs px-1.5 py-0.5 rounded border font-semibold ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                        {rec.totalBelanjaRp > 0 ? (
+                          <>
+                            <div className="font-bold font-mono text-slate-900">
+                              {formatCurrencyIDR(rec.totalBelanjaRp)}
+                            </div>
+                            <span
+                              className={`inline-block mt-0.5 text-3xs px-1.5 py-0.5 rounded border font-semibold ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="inline-block text-3xs px-2 py-0.5 rounded border bg-slate-100 text-slate-600 border-slate-200 font-semibold">
+                            Kontak Import
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="text-slate-700 font-medium truncate block max-w-[190px]">
