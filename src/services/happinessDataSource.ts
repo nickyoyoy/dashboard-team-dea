@@ -338,7 +338,9 @@ export function computeHappinessFromOrders(
   periodOrders.forEach((o) => {
     const subChannel = classifyHappinessSubChannel(o.sourceChannel, o.campaignName);
     const isPaid = String(o.paymentStatus || '').toUpperCase() === 'PAID';
-    const openUnpaid = isOpenUnpaid(o.paymentStatus);
+    const openUnpaid =
+      isOpenUnpaid(o.paymentStatus) ||
+      String(o.orderStatus || '').toUpperCase() === 'PENDING';
     const isCancelled = isCancelledStatus(o.paymentStatus) || isCancelledStatus(o.orderStatus);
     const grossRev = Math.max(0, o.totalPayment || 0);
 

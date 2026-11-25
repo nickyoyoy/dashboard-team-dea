@@ -377,7 +377,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             }`}
           >
             <Clock className="w-3.5 h-3.5 text-amber-600" />
-            <span>Follow-Up Unpaid (SOP Tri)</span>
+            <span>Follow-Up Pending (SOP Tri)</span>
             {liveDataset.unpaidPipeline.totalUnpaid > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-3xs font-mono font-bold bg-amber-100 text-amber-800 border border-amber-200">
                 {liveDataset.unpaidPipeline.totalUnpaid}
@@ -484,7 +484,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
         {/* Stat 4: Unpaid & Paid Won */}
         <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
           <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Unpaid / Paid Won</span>
+            <span className="text-2xs font-semibold text-slate-500 truncate">Pending / Paid Won</span>
             <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
               <UserCheck className="w-3.5 h-3.5" />
             </div>
@@ -579,7 +579,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <Info className="w-3 h-3 text-slate-400" />
                 {liveDataset.funnel.isChatsLive
                   ? 'Sumber Leads: API Chats Live WACommerce'
-                  : 'Sumber Leads: Total Order Masuk (Paid + Unpaid + Cancel)'}
+                  : 'Sumber Leads: Total Order Masuk (Paid + Pending + Cancel)'}
               </span>
             </div>
 
@@ -648,7 +648,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   {formatNumber(liveDataset.funnel.lossSalesCount)}
                 </div>
                 <p className="text-3xs text-rose-700 mt-1">
-                  Unpaid: <strong>{liveDataset.funnel.totalUnpaidOpen}</strong> · Cancel: <strong>{liveDataset.funnel.totalCancelled}</strong> · Potensi hilang: {formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}
+                  Pending: <strong>{liveDataset.funnel.totalUnpaidOpen}</strong> · Cancel: <strong>{liveDataset.funnel.totalCancelled}</strong> · Potensi hilang: {formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}
                 </p>
               </div>
             </div>
@@ -734,7 +734,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                       <strong className="text-slate-900 font-semibold tabular-nums">{formatCurrencyIDR(src.aov)}</strong>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span>Order Masuk / Unpaid:</span>
+                      <span>Order Masuk / Pending:</span>
                       <span className="tabular-nums">{src.chats} / {src.leads}</span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -854,14 +854,14 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             <div>
               <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
                 <Clock className="w-4 h-4 text-amber-600" />
-                Antrean Follow-Up Unpaid · SOP Reminder Tri (3 Jam / 12 Jam / &lt;24 Jam → Cancel)
+                Antrean Follow-Up Pesanan Pending · SOP Reminder Tri (3 Jam / 12 Jam / &lt;24 Jam → Cancel)
               </h2>
               <p className="text-2xs text-slate-500 mt-0.5">
-                Pantau umur pesanan Unpaid/Pending secara otomatis. Pesanan lewat 24 jam ditandai siap CANCEL sesuai SOP Team Dea.
+                Pantau umur pesanan Pending secara otomatis. Pesanan lewat 24 jam ditandai siap CANCEL sesuai SOP Team Dea.
               </p>
             </div>
             <div className="text-right">
-              <span className="text-3xs text-slate-500 block">Total Potensi Omzet Unpaid</span>
+              <span className="text-3xs text-slate-500 block">Total Potensi Omzet Pending</span>
               <strong className="text-sm font-bold text-amber-800 tabular-nums">
                 {formatCurrencyIDR(liveDataset.unpaidPipeline.totalPotentialRevenue)} ({liveDataset.unpaidPipeline.totalUnpaid} Order)
               </strong>
@@ -976,7 +976,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 {filteredUnpaidItems.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
-                      Tidak ada pesanan Unpaid pada tahap filter ini.
+                      Tidak ada pesanan Pending pada tahap filter ini.
                     </td>
                   </tr>
                 ) : (
@@ -1068,7 +1068,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 Traffic Day by Day ({formatDateWIB(startDate)} – {formatDateWIB(endDate)})
               </h2>
               <p className="text-2xs text-slate-500 mt-0.5">
-                Dinamika harian penjualan, order masuk, dan status unpaid ({filteredDailyTraffic.length} hari aktif).
+                Dinamika harian penjualan, order masuk, dan status pending ({filteredDailyTraffic.length} hari aktif).
               </p>
             </div>
 
@@ -1099,7 +1099,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   dailyMetric === 'leads' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Unpaid
+                Pending
               </button>
               <button
                 type="button"
@@ -1144,7 +1144,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                           <div className="font-bold text-amber-300 mb-0.5">{d.date}</div>
                           {d.highlight && <div className="text-emerald-300 font-semibold mb-1">{d.highlight}</div>}
                           <div>Omzet: <strong className="tabular-nums">{formatCurrencyIDR(d.revenue)}</strong></div>
-                          <div>Order Masuk: <strong className="tabular-nums">{d.chats}</strong> · Unpaid: <strong className="tabular-nums">{d.leads}</strong></div>
+                          <div>Order Masuk: <strong className="tabular-nums">{d.chats}</strong> · Pending: <strong className="tabular-nums">{d.leads}</strong></div>
                           <div>Paid: <strong className="tabular-nums">{d.paid}</strong> · AOV: <strong className="tabular-nums">{formatCurrencyIDR(d.aov)}</strong></div>
                         </div>
                         <div className="w-2 h-2 bg-slate-900 rotate-45 -mt-1" />
@@ -1179,7 +1179,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#127a60]" /> Nilai Harian Reguler
                 <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 ml-2" /> Puncak Kampanye / Spike Event
               </span>
-              <span>Total Periode: {formatCurrencyIDR(grandTotals.revenue)} ({grandTotals.chats} Order Masuk · {grandTotals.leads} Unpaid · {grandTotals.paid} Paid)</span>
+              <span>Total Periode: {formatCurrencyIDR(grandTotals.revenue)} ({grandTotals.chats} Order Masuk · {grandTotals.leads} Pending · {grandTotals.paid} Paid)</span>
             </div>
           </div>
 
@@ -1191,7 +1191,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   <th className="py-2.5 px-3">Tanggal</th>
                   <th className="py-2.5 px-3">Highlight Kampanye</th>
                   <th className="py-2.5 px-3 text-right">Order Masuk</th>
-                  <th className="py-2.5 px-3 text-right">Unpaid</th>
+                  <th className="py-2.5 px-3 text-right">Pending</th>
                   <th className="py-2.5 px-3 text-right">Paid Orders</th>
                   <th className="py-2.5 px-3 text-right">AOV</th>
                   <th className="py-2.5 px-3 text-right">Penjualan</th>
@@ -1533,7 +1533,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <th scope="col" className="py-3 px-3">Sub-Channel</th>
                 <th scope="col" className="py-3 px-3">Jadwal</th>
                 <th scope="col" className="py-3 px-3 text-right" title="Jumlah order/invoice yang dibuat CS di WACommerce (Paid + Unpaid). Bukan jumlah chat masuk.">Order Masuk</th>
-                <th scope="col" className="py-3 px-3 text-right" title="Order berstatus UNPAID/PENDING (belum closing).">Unpaid</th>
+                <th scope="col" className="py-3 px-3 text-right" title="Order berstatus PENDING (belum closing).">Pending</th>
                 <th scope="col" className="py-3 px-3 text-right">Paid</th>
                 <th scope="col" className="py-3 px-3 text-right">AOV</th>
                 <th scope="col" className="py-3 px-4 text-right" title="Gross: total pembayaran termasuk ongkir, sama dengan WACommerce.">Revenue (Gross)</th>
@@ -1648,7 +1648,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 <strong className="text-emerald-700 font-bold">{selectedCampaign.paid}</strong>
               </div>
               <div>
-                <span className="text-slate-500 text-3xs block">Order Masuk / Unpaid:</span>
+                <span className="text-slate-500 text-3xs block">Order Masuk / Pending:</span>
                 <strong className="text-slate-900 font-bold">{selectedCampaign.chats} / {selectedCampaign.leads}</strong>
               </div>
               <div>
