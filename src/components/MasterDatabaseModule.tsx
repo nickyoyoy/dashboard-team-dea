@@ -381,13 +381,13 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Loyal (2024 &amp; 2025)</span>
+            <span>Loyal Lintas Tahun</span>
             <Flame className="w-4 h-4 text-sky-600" />
           </div>
           <div className="text-xl font-bold text-sky-700 mt-1 font-mono">
             {formatNumber(MASTER_DB_STATS.loyalMultiYear)}
           </div>
-          <div className="text-3xs text-slate-500 mt-0.5">Repeat lintas tahun</div>
+          <div className="text-3xs text-slate-500 mt-0.5">Belanja 2+ tahun (2022–2025)</div>
         </button>
 
         <button
@@ -438,11 +438,15 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             }}
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
           >
-            <option value="all">Tahun Aktif: Semua (2024–2025)</option>
-            <option value="loyal">Loyal: Belanja 2024 &amp; 2025 (2.905)</option>
+            <option value="all">Tahun Aktif: Semua (2022–2025 · 346.730)</option>
+            <option value="loyal">Loyal Lintas Tahun 2022–2025 (8.571)</option>
             <option value="2025">Aktif 2025 (22.631)</option>
             <option value="2025_only">Baru di 2025 Saja (19.726)</option>
-            <option value="2024_only">Win-Back 2024 Saja (229.684)</option>
+            <option value="2024_only">Win-Back 2024 Saja (224.287)</option>
+            <option value="2023">Aktif 2023 (89.001)</option>
+            <option value="2023_only">Ultra Win-Back 2023 Saja (83.877)</option>
+            <option value="2022">Aktif 2022 (11.376)</option>
+            <option value="2022_only">Ultra Win-Back 2022 Saja (10.095)</option>
           </select>
 
           {/* Tier Spender */}

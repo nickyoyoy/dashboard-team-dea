@@ -65,7 +65,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       label: 'Master Database',
       shortLabel: 'Database',
       icon: Database,
-      badge: '252K',
+      badge: '346K',
       badgeTone: 'slate',
       section: 'operasional',
     },

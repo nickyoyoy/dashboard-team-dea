@@ -13,7 +13,16 @@ export interface MarketplaceCustomerRecord {
   terakhirBelanja: string;
 }
 
-export type TahunFilter = 'all' | 'loyal' | '2025' | '2025_only' | '2024_only';
+export type TahunFilter =
+  | 'all'
+  | 'loyal'
+  | '2025'
+  | '2025_only'
+  | '2024_only'
+  | '2023'
+  | '2023_only'
+  | '2022'
+  | '2022_only';
 export type TierFilter = 'all' | 'top' | 'high' | 'mid' | 'repeat' | 'regular';
 export type SortOption =
   | '-Total Belanja Rp'
@@ -58,13 +67,18 @@ interface RawMarketplaceRow {
 }
 
 export const MASTER_DB_STATS = {
-  totalUniqueCustomers: 252315,
+  totalUniqueCustomers: 346730,
   topSpenders: 101,
-  highSpenders: 186,
-  midSpenders: 3824,
-  loyalMultiYear: 2905,
+  highSpenders: 188,
+  midSpenders: 3859,
+  loyalMultiYear: 8571,
   active2025: 22631,
+  active2024: 232589,
+  active2023: 89001,
+  active2022: 11376,
   winBack2024: 229684,
+  winBack2023: 83877,
+  winBack2022: 10095,
 };
 
 export const INDONESIA_PROVINCES = [
@@ -115,7 +129,7 @@ export const POPULAR_VARIANTS = [
   { value: 'SID-EFF', label: 'Side Effect' },
 ];
 
-export const MARKETPLACE_OPTIONS = ['Shopee', 'TikTok', 'Tokopedia', 'Lazada', 'Shopify'];
+export const MARKETPLACE_OPTIONS = ['Shopee', 'TikTok', 'Tokopedia', 'Lazada', 'Website', 'Shopify'];
 
 function mapRow(r: RawMarketplaceRow): MarketplaceCustomerRecord {
   return {

@@ -16,14 +16,22 @@ function buildNocoWhere(params) {
   const tahun = (params.get('tahun') || '').trim();
   if (tahun && tahun !== 'all') {
     if (tahun === 'loyal') {
-      clauses.push(`(Tahun Aktif,like,%2024%)`);
-      clauses.push(`(Tahun Aktif,like,%2025%)`);
+      // Multi-year loyal customers (bought in 2+ distinct years, e.g. "2023, 2024" or "2024, 2025")
+      clauses.push(`(Tahun Aktif,like,%,%)`);
     } else if (tahun === '2025') {
       clauses.push(`(Tahun Aktif,like,%2025%)`);
     } else if (tahun === '2025_only') {
       clauses.push(`(Tahun Aktif,eq,2025)`);
     } else if (tahun === '2024_only') {
       clauses.push(`(Tahun Aktif,eq,2024)`);
+    } else if (tahun === '2023') {
+      clauses.push(`(Tahun Aktif,like,%2023%)`);
+    } else if (tahun === '2022') {
+      clauses.push(`(Tahun Aktif,like,%2022%)`);
+    } else if (tahun === '2023_only') {
+      clauses.push(`(Tahun Aktif,eq,2023)`);
+    } else if (tahun === '2022_only') {
+      clauses.push(`(Tahun Aktif,eq,2022)`);
     }
   }
 

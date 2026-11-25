@@ -838,7 +838,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                   }`}
                 >
                   <Database className="w-3 h-3" />
-                  <span>Master DB (252K)</span>
+                  <span>Master DB (346K)</span>
                 </button>
                 <button
                   type="button"
@@ -861,7 +861,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             {audienceSource === 'master-db' ? (
               <>
                 <div className="flex items-center justify-between text-2xs">
-                  <span className="text-slate-500">Filter langsung dari 252.315 customer NocoDB</span>
+                  <span className="text-slate-500">Filter langsung dari 346.730 customer NocoDB (2022–2025)</span>
                   <span className="font-mono font-bold text-[#127a60] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/80">
                     {isLoading ? 'Menghitung...' : `${formatNumber(totalMatched)} customer cocok`}
                   </span>
@@ -873,11 +873,13 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     onChange={(e) => setTahun(e.target.value as TahunFilter)}
                     className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
                   >
-                    <option value="loyal">Prioritas 1: Loyal 2024 &amp; 2025 (2.905)</option>
+                    <option value="loyal">Prioritas 1: Loyal Lintas Tahun (8.571)</option>
                     <option value="2025">Prioritas 2: Aktif 2025 (22.631)</option>
                     <option value="2025_only">Baru di 2025 Saja (19.726)</option>
-                    <option value="2024_only">Prioritas 3: Win-Back 2024 (229.684)</option>
-                    <option value="all">Semua Tahun (252.315)</option>
+                    <option value="2024_only">Prioritas 3: Win-Back 2024 (224.287)</option>
+                    <option value="2023_only">Prioritas 4: Ultra Win-Back 2023 (83.877)</option>
+                    <option value="2022_only">Prioritas 5: Ultra Win-Back 2022 (10.095)</option>
+                    <option value="all">Semua Tahun 2022–2025 (346.730)</option>
                   </select>
 
                   <select
