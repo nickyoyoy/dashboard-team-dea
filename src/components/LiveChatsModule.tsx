@@ -54,6 +54,8 @@ interface WahaChatItem {
   lastMessage: string;
   updatedAt: number;
   unreadCount: number;
+  lastFromMe?: boolean;
+  needsReply?: boolean;
 }
 
 interface WahaPoll {
@@ -798,10 +800,14 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
     setTimeout(() => setCopiedPhone(false), 1500);
   };
 
+  const unreadOrPendingCount = chats.filter(
+    (c) => c.unreadCount > 0 || Boolean(c.needsReply)
+  ).length;
+
   const visibleChats = chats.filter((c) => {
     if (chatFilter === 'PERSONAL') return !c.isGroup;
     if (chatFilter === 'GROUP') return c.isGroup;
-    if (chatFilter === 'UNREAD') return c.unreadCount > 0;
+    if (chatFilter === 'UNREAD') return c.unreadCount > 0 || Boolean(c.needsReply);
     return true;
   });
 
@@ -968,7 +974,13 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
               {(
                 [
                   { key: 'PERSONAL', label: 'Personal' },
-                  { key: 'UNREAD', label: 'Belum Dibaca' },
+                  {
+                    key: 'UNREAD',
+                    label:
+                      unreadOrPendingCount > 0
+                        ? `Belum Dibalas (${unreadOrPendingCount})`
+                        : 'Belum Dibalas',
+                  },
                   { key: 'ALL', label: 'Semua' },
                   { key: 'GROUP', label: 'Grup' },
                 ] as { key: ChatFilter; label: string }[]
@@ -1044,11 +1056,18 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                         <span className="text-2xs text-slate-500 truncate">
                           {c.lastMessage || c.waId}
                         </span>
-                        {c.unreadCount > 0 && (
+                        {c.unreadCount > 0 ? (
                           <span className="w-5 h-5 rounded-full bg-[#127a60] text-white text-3xs font-bold flex items-center justify-center shrink-0">
                             {c.unreadCount}
                           </span>
-                        )}
+                        ) : c.needsReply ? (
+                          <span
+                            title="Pesan terakhir dari customer — belum dibalas"
+                            className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-3xs font-bold shrink-0"
+                          >
+                            Balas
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </button>

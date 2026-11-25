@@ -66,21 +66,45 @@ export default async function handler(req, res) {
     const items = Array.isArray(rawList) ? rawList : [];
 
     let normalized = items
-      .filter((c) => c && c.id && !String(c.id).includes('status@broadcast'))
+      .filter((c) => {
+        if (!c || !c.id) return false;
+        const idStr = String(c.id);
+        if (idStr.includes('status@broadcast')) return false;
+        const digits = extractWaId(idStr);
+        return digits.length >= 5;
+      })
       .map((c) => {
         const chatId = String(c.id);
         const waId = extractWaId(chatId);
         const lastMsgObj = c.lastMessage || null;
+        const dataMsg = lastMsgObj?._data?.message || {};
+        const isPoll = Boolean(
+          dataMsg.pollCreationMessage ||
+            dataMsg.pollCreationMessageV2 ||
+            dataMsg.pollCreationMessageV3
+        );
         const lastBody =
           lastMsgObj?.body ||
-          lastMsgObj?._data?.message?.conversation ||
+          dataMsg.conversation ||
+          dataMsg.extendedTextMessage?.text ||
+          dataMsg.imageMessage?.caption ||
+          dataMsg.videoMessage?.caption ||
+          (isPoll
+            ? `Polling: ${dataMsg.pollCreationMessage?.name || dataMsg.pollCreationMessageV2?.name || dataMsg.pollCreationMessageV3?.name || ''}`
+            : '') ||
           (lastMsgObj?.hasMedia ? '(Media / Lampiran)' : '');
         const rawTs =
           lastMsgObj?.timestamp ||
+          c._chat?.conversationTimestamp ||
           c.conversationTimestamp ||
           c.timestamp ||
           0;
         const updatedAt = rawTs > 1e12 ? rawTs : rawTs * 1000;
+        const rawUnread =
+          Number(c.unreadCount ?? c._chat?.unreadCount ?? 0) ||
+          (c._chat?.markedAsUnread ? 1 : 0);
+        const lastFromMe = Boolean(lastMsgObj?.fromMe);
+        const needsReply = Boolean(lastMsgObj && lastMsgObj.fromMe === false);
 
         return {
           chatId,
@@ -89,7 +113,9 @@ export default async function handler(req, res) {
           name: c.name || c.pushName || waId || chatId,
           lastMessage: String(lastBody || '').trim(),
           updatedAt,
-          unreadCount: Number(c.unreadCount) || 0,
+          unreadCount: rawUnread,
+          lastFromMe,
+          needsReply,
           picture: c.picture || null,
         };
       });
