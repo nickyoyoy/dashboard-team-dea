@@ -861,7 +861,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             {audienceSource === 'master-db' ? (
               <>
                 <div className="flex items-center justify-between text-2xs">
-                  <span className="text-slate-500">Filter langsung dari 348.968 customer NocoDB (2022–2026)</span>
+                  <span className="text-slate-500">Filter langsung dari 348.688 customer NocoDB (2022–2026)</span>
                   <span className="font-mono font-bold text-[#127a60] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/80">
                     {isLoading ? 'Menghitung...' : `${formatNumber(totalMatched)} customer cocok`}
                   </span>
@@ -874,13 +874,13 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
                   >
                     <option value="loyal">Prioritas 1: Loyal Lintas Tahun (8.980)</option>
-                    <option value="2026">Prioritas 2: Aktif 2026 WA Commerce (2.737)</option>
+                    <option value="2026">Prioritas 2: Aktif 2026 WA Commerce (2.430)</option>
                     <option value="2025">Prioritas 3: Aktif 2025 (22.631)</option>
                     <option value="2025_only">Baru di 2025 Saja (19.726)</option>
                     <option value="2024_only">Prioritas 4: Win-Back 2024 (224.287)</option>
                     <option value="2023_only">Prioritas 5: Ultra Win-Back 2023 (83.877)</option>
                     <option value="2022_only">Prioritas 6: Ultra Win-Back 2022 (10.095)</option>
-                    <option value="all">Semua Tahun 2022–2026 (348.968)</option>
+                    <option value="all">Semua Tahun 2022–2026 (348.688)</option>
                   </select>
 
                   <select
