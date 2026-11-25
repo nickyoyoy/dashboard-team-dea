@@ -1,13 +1,436 @@
 /**
- * Vercel Serverless API Proxy for NocoDB Master Customer Database (252K+ rows)
- * Supports server-side pagination, sorting, and multi-field filtering so the
- * browser only ever downloads 25-100 rows per request.
+ * Vercel Serverless API Proxy for NocoDB Customer Profiling Database (348K+ rows)
+ * - GET  /api/nocodb/marketplace                         -> server-side paginated/filtered query
+ * - GET  /api/nocodb/marketplace?action=sync-status      -> WA Commerce PAID auto-sync status & live totals
+ * - POST /api/nocodb/marketplace?action=sync-wacommerce  -> idempotent PAID-only sync from WA Commerce API -> NocoDB
+ * - GET  /api/nocodb/marketplace?action=sync-wacommerce  -> cron-friendly trigger (supports &minIntervalMinutes=15)
  */
+
+const DEFAULT_NOCODB_URL =
+  'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io';
+const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
+const DEFAULT_MARKETPLACE_TABLE_ID = 'ma8elfbmdrdk1nd';
+const DEFAULT_SYNC_STATE_TABLE_ID = 'migh1ncvnrrhsui';
+const SYNC_STATE_KEY = 'wacommerce_paid_v1';
+
+function getNocoConfig() {
+  return {
+    baseUrl: (
+      process.env.VITE_NOCODB_URL ||
+      process.env.NOCODB_URL ||
+      DEFAULT_NOCODB_URL
+    ).replace(/\/$/, ''),
+    token:
+      process.env.VITE_NOCODB_TOKEN ||
+      process.env.NOCODB_TOKEN ||
+      DEFAULT_NOCODB_TOKEN,
+    tableId:
+      process.env.VITE_NOCODB_MARKETPLACE_TABLE_ID ||
+      process.env.NOCODB_MARKETPLACE_TABLE_ID ||
+      DEFAULT_MARKETPLACE_TABLE_ID,
+    syncStateTableId:
+      process.env.NOCODB_SYNC_STATE_TABLE_ID || DEFAULT_SYNC_STATE_TABLE_ID,
+    crmApiKey: process.env.VITE_CRM_API_KEY || process.env.CRM_API_KEY || '',
+  };
+}
 
 function sanitizeWhereVal(val) {
   return String(val || '')
     .replace(/[(),~]/g, ' ')
     .trim();
+}
+
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (digits.length < 9 || digits.length > 15) return '';
+  if (digits.startsWith('6208')) return '628' + digits.slice(4);
+  if (digits.startsWith('08')) return '628' + digits.slice(2);
+  if (digits.startsWith('8')) return '62' + digits;
+  if (digits.startsWith('62')) return digits;
+  return '';
+}
+
+function toWibDateStr(isoStr) {
+  const t = Date.parse(isoStr || '');
+  const ms = isNaN(t) ? Date.now() : t;
+  return new Date(ms + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+async function fetchJson(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    const txt = await r.text();
+    throw new Error(`HTTP ${r.status}: ${txt.slice(0, 180)}`);
+  }
+  return r.json();
+}
+
+async function getLiveNocoTotals(cfg, headers) {
+  const recordsUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.tableId}/records`;
+  const [allRes, active2026Res] = await Promise.all([
+    fetchJson(`${recordsUrl}?limit=1&fields=Id`, { headers }),
+    fetchJson(
+      `${recordsUrl}?limit=1&fields=Id&where=${encodeURIComponent('(Tahun Aktif,like,%2026%)')}`,
+      { headers }
+    ),
+  ]);
+  return {
+    totalCustomers: Number(allRes?.pageInfo?.totalRows || 0),
+    active2026: Number(active2026Res?.pageInfo?.totalRows || 0),
+  };
+}
+
+export async function getWacommerceSyncStatus() {
+  const cfg = getNocoConfig();
+  const headers = {
+    'xc-token': cfg.token,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  const stateUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.syncStateTableId}/records`;
+  const fields = encodeURIComponent('Id,StateKey,LastSyncAt,SyncedOrderCount,LastSummaryJson');
+  const where = encodeURIComponent(`(StateKey,eq,${SYNC_STATE_KEY})`);
+
+  const [stateRes, liveTotals] = await Promise.all([
+    fetchJson(`${stateUrl}?limit=1&where=${where}&fields=${fields}`, { headers }),
+    getLiveNocoTotals(cfg, headers),
+  ]);
+
+  const row = (stateRes?.list || [])[0] || null;
+  let lastSummary = null;
+  if (row?.LastSummaryJson) {
+    try {
+      lastSummary = JSON.parse(row.LastSummaryJson);
+    } catch {
+      lastSummary = null;
+    }
+  }
+
+  return {
+    ok: true,
+    configured: Boolean(cfg.crmApiKey),
+    lastSyncAt: row?.LastSyncAt || null,
+    syncedOrderCount: Number(row?.SyncedOrderCount || 0),
+    lastSummary,
+    liveTotals,
+  };
+}
+
+/**
+ * Idempotent PAID-only sync from WA Commerce Public API -> NocoDB Customer Profiling.
+ * Tracks synced Order IDs in `wacommerce_sync_state` so orders are never double-counted.
+ */
+export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, source = 'manual' } = {}) {
+  const startedMs = Date.now();
+  const cfg = getNocoConfig();
+
+  if (!cfg.crmApiKey) {
+    throw new Error('VITE_CRM_API_KEY belum dikonfigurasi di environment server.');
+  }
+
+  const nocoHeaders = {
+    'xc-token': cfg.token,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+
+  const stateUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.syncStateTableId}/records`;
+  const customerUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.tableId}/records`;
+
+  // 1. Load current sync ledger row
+  const stateRes = await fetchJson(
+    `${stateUrl}?limit=1&where=${encodeURIComponent(`(StateKey,eq,${SYNC_STATE_KEY})`)}`,
+    { headers: nocoHeaders }
+  );
+  const stateRow = (stateRes?.list || [])[0] || null;
+
+  // Throttle check for automated cron invocations
+  if (minIntervalMinutes > 0 && stateRow?.LastSyncAt) {
+    const lastMs = Date.parse(stateRow.LastSyncAt);
+    if (!isNaN(lastMs) && Date.now() - lastMs < minIntervalMinutes * 60 * 1000) {
+      let lastSummary = null;
+      try {
+        lastSummary = stateRow.LastSummaryJson ? JSON.parse(stateRow.LastSummaryJson) : null;
+      } catch {
+        lastSummary = null;
+      }
+      return {
+        ok: true,
+        skipped: true,
+        reason: `Sudah disinkronkan < ${minIntervalMinutes} menit lalu`,
+        lastSyncAt: stateRow.LastSyncAt,
+        syncedOrderCount: Number(stateRow.SyncedOrderCount || 0),
+        lastSummary,
+      };
+    }
+  }
+
+  const syncedIds = new Set(
+    String(stateRow?.SyncedOrderIds || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+
+  // 2. Fetch live WA Commerce orders
+  const waRes = await fetchJson('https://dashboard.wacommerce.id/api/public/v1/orders', {
+    headers: {
+      Authorization: `Bearer ${cfg.crmApiKey}`,
+      Accept: 'application/json',
+    },
+  });
+  const apiOrders = Array.isArray(waRes?.data) ? waRes.data : [];
+
+  // 3. Strictly filter PAID orders not yet present in syncedIds
+  const newPaidOrders = apiOrders.filter((o) => {
+    if (!o || !o.id) return false;
+    const payStatus = String(o.payment?.status || '').toUpperCase();
+    if (payStatus !== 'PAID') return false;
+    return !syncedIds.has(String(o.id).trim());
+  });
+
+  const nowIso = new Date().toISOString();
+
+  if (newPaidOrders.length === 0) {
+    if (stateRow) {
+      await fetchJson(stateUrl, {
+        method: 'PATCH',
+        headers: nocoHeaders,
+        body: JSON.stringify({
+          Id: stateRow.Id,
+          LastSyncAt: nowIso,
+        }),
+      });
+    }
+    const liveTotals = await getLiveNocoTotals(cfg, nocoHeaders);
+    return {
+      ok: true,
+      skipped: false,
+      newOrders: 0,
+      newCustomers: 0,
+      updatedCustomers: 0,
+      skippedNoPhone: 0,
+      syncedOrderCount: syncedIds.size,
+      lastSyncAt: nowIso,
+      durationMs: Date.now() - startedMs,
+      liveTotals,
+    };
+  }
+
+  // 4. Aggregate new PAID orders per normalized WhatsApp phone
+  const byPhone = new Map();
+  let skippedNoPhone = 0;
+
+  for (const o of newPaidOrders) {
+    const orderId = String(o.id).trim();
+    syncedIds.add(orderId);
+
+    const rawPhone = o.customer?.phone || o.shipping?.phone || o.waId || '';
+    const phone = normalizePhone(rawPhone);
+    if (!phone) {
+      skippedNoPhone++;
+      continue;
+    }
+
+    const nama =
+      String(o.customer?.name || o.shipping?.fullName || '').trim() ||
+      `Customer ${phone.slice(-4)}`;
+    const prov = String(o.shipping?.province || '').trim().toUpperCase().slice(0, 60);
+    const totalRp = Math.max(0, Math.round(Number(o.summary?.totalPayment || 0)));
+    const items = Array.isArray(o.items) ? o.items : [];
+    const dateStr = toWibDateStr(o.payment?.paidAt || o.createdAt || nowIso);
+    const yearStr = dateStr.slice(0, 4) || '2026';
+
+    let orderQty = 0;
+    const itemEntries = [];
+    for (const it of items) {
+      const q = Math.max(1, parseInt(String(it?.quantity || 1), 10) || 1);
+      orderQty += q;
+      const pName = String(it?.sku || it?.name || '').trim().slice(0, 80);
+      if (pName) itemEntries.push([pName, q]);
+    }
+    if (orderQty === 0) orderQty = 1;
+
+    let rec = byPhone.get(phone);
+    if (!rec) {
+      rec = {
+        nama,
+        kontak: phone,
+        provinsi: prov,
+        orderCount: 0,
+        totalQty: 0,
+        totalBelanjaRp: 0,
+        prodCounts: new Map(),
+        years: new Set(),
+        orderPertama: dateStr,
+        terakhirBelanja: dateStr,
+      };
+      byPhone.set(phone, rec);
+    }
+
+    rec.orderCount += 1;
+    rec.totalQty += orderQty;
+    rec.totalBelanjaRp += totalRp;
+    rec.years.add(yearStr);
+    if (!rec.provinsi && prov) rec.provinsi = prov;
+    if (dateStr < rec.orderPertama) rec.orderPertama = dateStr;
+    if (dateStr > rec.terakhirBelanja) rec.terakhirBelanja = dateStr;
+    for (const [pName, q] of itemEntries) {
+      rec.prodCounts.set(pName, (rec.prodCounts.get(pName) || 0) + q);
+    }
+  }
+
+  // 5. Lookup existing customer records in NocoDB (50 phones per batch)
+  const phoneList = Array.from(byPhone.keys());
+  const existingMap = new Map();
+  const lookupFields = encodeURIComponent(
+    'Id,Kontak WhatsApp,Provinsi,Produk Favorit,Tahun Aktif,Total Order,Total Qty,Total Belanja Rp,Sumber Marketplace,Order Pertama,Terakhir Belanja'
+  );
+
+  for (let i = 0; i < phoneList.length; i += 50) {
+    const chunk = phoneList.slice(i, i + 50);
+    const where = encodeURIComponent(`(Kontak WhatsApp,in,${chunk.join(',')})`);
+    const j = await fetchJson(
+      `${customerUrl}?limit=100&where=${where}&fields=${lookupFields}`,
+      { headers: nocoHeaders }
+    );
+    for (const row of j?.list || []) {
+      const wa = normalizePhone(row['Kontak WhatsApp']);
+      if (wa) existingMap.set(wa, row);
+    }
+  }
+
+  // 6. Split into brand-new inserts vs incremental updates
+  const toInsert = [];
+  const toPatch = [];
+
+  for (const rec of byPhone.values()) {
+    let topProd = '';
+    let topQty = 0;
+    for (const [p, q] of rec.prodCounts.entries()) {
+      if (q > topQty) {
+        topQty = q;
+        topProd = p;
+      }
+    }
+
+    const ex = existingMap.get(rec.kontak);
+    if (!ex) {
+      toInsert.push({
+        'Nama Customer': rec.nama.slice(0, 120),
+        'Kontak WhatsApp': rec.kontak,
+        'Provinsi': rec.provinsi,
+        'Total Order': rec.orderCount,
+        'Total Qty': rec.totalQty,
+        'Total Belanja Rp': rec.totalBelanjaRp,
+        'Produk Favorit': topProd,
+        'Sumber Marketplace': 'WA Commerce',
+        'Tahun Aktif': Array.from(rec.years).sort().join(', '),
+        'Order Pertama': rec.orderPertama,
+        'Terakhir Belanja': rec.terakhirBelanja,
+      });
+    } else {
+      const exSources = new Set(
+        String(ex['Sumber Marketplace'] || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      exSources.add('WA Commerce');
+
+      const exYears = new Set(
+        String(ex['Tahun Aktif'] || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      for (const y of rec.years) exYears.add(y);
+
+      const exFirst = String(ex['Order Pertama'] || '').trim();
+      const exLast = String(ex['Terakhir Belanja'] || '').trim();
+      const mergedFirst =
+        exFirst && exFirst < rec.orderPertama ? exFirst : rec.orderPertama;
+      const mergedLast =
+        exLast && exLast > rec.terakhirBelanja ? exLast : rec.terakhirBelanja;
+
+      const patchPayload = {
+        Id: ex.Id,
+        'Sumber Marketplace': Array.from(exSources).join(', '),
+        'Tahun Aktif': Array.from(exYears).sort().join(', '),
+        'Total Order': (Number(ex['Total Order']) || 0) + rec.orderCount,
+        'Total Qty': (Number(ex['Total Qty']) || 0) + rec.totalQty,
+        'Total Belanja Rp': (Number(ex['Total Belanja Rp']) || 0) + rec.totalBelanjaRp,
+        'Order Pertama': mergedFirst,
+        'Terakhir Belanja': mergedLast,
+      };
+      if (!String(ex['Provinsi'] || '').trim() && rec.provinsi) {
+        patchPayload['Provinsi'] = rec.provinsi;
+      }
+      if (!String(ex['Produk Favorit'] || '').trim() && topProd) {
+        patchPayload['Produk Favorit'] = topProd;
+      }
+      toPatch.push(patchPayload);
+    }
+  }
+
+  // 7. Execute NocoDB writes (strictly max 100 entities per request)
+  for (let i = 0; i < toPatch.length; i += 100) {
+    await fetchJson(customerUrl, {
+      method: 'PATCH',
+      headers: nocoHeaders,
+      body: JSON.stringify(toPatch.slice(i, i + 100)),
+    });
+  }
+  for (let i = 0; i < toInsert.length; i += 100) {
+    await fetchJson(customerUrl, {
+      method: 'POST',
+      headers: nocoHeaders,
+      body: JSON.stringify(toInsert.slice(i, i + 100)),
+    });
+  }
+
+  // 8. Persist updated SyncedOrderIds ledger
+  const summaryObj = {
+    source,
+    newOrders: newPaidOrders.length,
+    newCustomers: toInsert.length,
+    updatedCustomers: toPatch.length,
+    skippedNoPhone,
+    totalSyncedOrders: syncedIds.size,
+    syncedAt: nowIso,
+  };
+
+  const statePayload = {
+    StateKey: SYNC_STATE_KEY,
+    LastSyncAt: nowIso,
+    SyncedOrderCount: syncedIds.size,
+    LastSummaryJson: JSON.stringify(summaryObj),
+    SyncedOrderIds: Array.from(syncedIds).join('\n'),
+  };
+
+  if (stateRow) {
+    await fetchJson(stateUrl, {
+      method: 'PATCH',
+      headers: nocoHeaders,
+      body: JSON.stringify({ Id: stateRow.Id, ...statePayload }),
+    });
+  } else {
+    await fetchJson(stateUrl, {
+      method: 'POST',
+      headers: nocoHeaders,
+      body: JSON.stringify(statePayload),
+    });
+  }
+
+  const liveTotals = await getLiveNocoTotals(cfg, nocoHeaders);
+
+  return {
+    ok: true,
+    skipped: false,
+    ...summaryObj,
+    durationMs: Date.now() - startedMs,
+    liveTotals,
+  };
 }
 
 function buildNocoWhere(params) {
@@ -16,7 +439,6 @@ function buildNocoWhere(params) {
   const tahun = (params.get('tahun') || '').trim();
   if (tahun && tahun !== 'all') {
     if (tahun === 'loyal') {
-      // Multi-year loyal customers (bought in 2+ distinct years, e.g. "2023, 2024" or "2024, 2025")
       clauses.push(`(Tahun Aktif,like,%,%)`);
     } else if (tahun === '2026') {
       clauses.push(`(Tahun Aktif,like,%2026%)`);
@@ -72,7 +494,6 @@ function buildNocoWhere(params) {
 
   const q = sanitizeWhereVal(params.get('q'));
   if (q) {
-    // If numeric-ish, prioritize phone search; otherwise search name OR phone
     const isPhoneLike = /^[0-9+\s-]{4,}$/.test(q);
     if (isPhoneLike) {
       let digits = q.replace(/[^0-9]/g, '');
@@ -87,26 +508,35 @@ function buildNocoWhere(params) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+
   try {
-    const baseUrl = (
-      process.env.VITE_NOCODB_URL ||
-      process.env.NOCODB_URL ||
-      'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io'
-    ).replace(/\/$/, '');
-
-    const token =
-      process.env.VITE_NOCODB_TOKEN ||
-      process.env.NOCODB_TOKEN ||
-      'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
-
-    const tableId =
-      process.env.VITE_NOCODB_MARKETPLACE_TABLE_ID ||
-      process.env.NOCODB_MARKETPLACE_TABLE_ID ||
-      'ma8elfbmdrdk1nd';
-
     const urlObj = new URL(req.url, 'http://localhost');
     const params = urlObj.searchParams;
+    const action = (params.get('action') || '').trim().toLowerCase();
 
+    // Action 1: Sync Status & Live Totals
+    if (action === 'sync-status') {
+      const status = await getWacommerceSyncStatus();
+      res.statusCode = 200;
+      return res.end(JSON.stringify(status));
+    }
+
+    // Action 2: Idempotent WA Commerce PAID -> NocoDB Sync
+    if (action === 'sync-wacommerce') {
+      const minIntervalMinutes = Math.max(
+        0,
+        parseInt(params.get('minIntervalMinutes') || '0', 10) || 0
+      );
+      const source = params.get('source') || (req.method === 'POST' ? 'manual' : 'cron');
+      const result = await syncWacommercePaidToNocoDB({ minIntervalMinutes, source });
+      res.statusCode = 200;
+      return res.end(JSON.stringify(result));
+    }
+
+    // Default Action: Server-Side Paginated NocoDB Query
+    const cfg = getNocoConfig();
     const rawLimit = parseInt(params.get('limit') || '25', 10);
     const limit = Math.min(Math.max(isNaN(rawLimit) ? 25 : rawLimit, 1), 200);
     const rawOffset = parseInt(params.get('offset') || '0', 10);
@@ -133,27 +563,24 @@ export default async function handler(req, res) {
       nocoParams.set('where', where);
     }
 
-    const targetUrl = `${baseUrl}/api/v2/tables/${tableId}/records?${nocoParams.toString()}`;
+    const targetUrl = `${cfg.baseUrl}/api/v2/tables/${cfg.tableId}/records?${nocoParams.toString()}`;
     const fetchRes = await fetch(targetUrl, {
       method: 'GET',
       headers: {
-        'xc-token': token,
+        'xc-token': cfg.token,
         Accept: 'application/json',
       },
     });
 
     const data = await fetchRes.text();
     res.statusCode = fetchRes.status;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(data);
+    return res.end(data);
   } catch (err) {
     res.statusCode = 502;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(
+    return res.end(
       JSON.stringify({
         ok: false,
-        error: err && err.message ? err.message : 'Failed to query NocoDB Master Database',
+        error: err && err.message ? err.message : 'Failed to query NocoDB Customer Profiling',
       })
     );
   }

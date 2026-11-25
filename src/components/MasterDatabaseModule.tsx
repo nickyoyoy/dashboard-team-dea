@@ -18,6 +18,9 @@ import {
   ChevronRight,
   RotateCcw,
   AlertCircle,
+  CloudDownload,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -28,7 +31,10 @@ import {
   INDONESIA_PROVINCES,
   POPULAR_VARIANTS,
   MARKETPLACE_OPTIONS,
+  WacommerceSyncStatus,
   queryMarketplaceCustomers,
+  fetchWacommerceSyncStatus,
+  triggerWacommercePaidSync,
   getSpendTierBadge,
   buildWaDraftMessage,
 } from '../services/marketplaceService';
@@ -66,6 +72,72 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+
+  // WA Commerce PAID Auto-Sync state
+  const [syncStatus, setSyncStatus] = useState<WacommerceSyncStatus | null>(null);
+  const [isSyncingWa, setIsSyncingWa] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<{
+    tone: 'emerald' | 'rose';
+    text: string;
+  } | null>(null);
+
+  const liveTotalCustomers =
+    syncStatus?.liveTotals?.totalCustomers || MASTER_DB_STATS.totalUniqueCustomers;
+  const liveActive2026 =
+    syncStatus?.liveTotals?.active2026 || MASTER_DB_STATS.active2026;
+
+  const loadSyncStatus = useCallback(async () => {
+    try {
+      const st = await fetchWacommerceSyncStatus();
+      if (st?.ok) setSyncStatus(st);
+    } catch {
+      // Non-fatal background check
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSyncStatus();
+  }, [loadSyncStatus]);
+
+  const handleSyncWacommerce = async () => {
+    setIsSyncingWa(true);
+    setSyncNotice(null);
+    try {
+      const res = await triggerWacommercePaidSync();
+      const newOrders = Number(res.newOrders || 0);
+      const newCust = Number(res.newCustomers || 0);
+      const updCust = Number(res.updatedCustomers || 0);
+
+      if (newOrders > 0) {
+        setSyncNotice({
+          tone: 'emerald',
+          text: `Sync WA Commerce (PAID) selesai! +${formatNumber(newOrders)} order baru masuk (+${formatNumber(newCust)} customer baru, ${formatNumber(updCust)} customer diperbarui).`,
+        });
+      } else {
+        setSyncNotice({
+          tone: 'emerald',
+          text: 'Semua order PAID WA Commerce sudah up-to-date di Customer Profiling (0 order baru).',
+        });
+      }
+
+      setSyncStatus((prev) => ({
+        ok: true,
+        configured: true,
+        lastSyncAt: res.lastSyncAt || res.syncedAt || new Date().toISOString(),
+        syncedOrderCount: Number(res.totalSyncedOrders ?? res.syncedOrderCount ?? prev?.syncedOrderCount ?? 0),
+        lastSummary: prev?.lastSummary || null,
+        liveTotals: res.liveTotals || prev?.liveTotals,
+      }));
+      await loadData();
+    } catch (err: unknown) {
+      setSyncNotice({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal sinkronisasi WA Commerce.',
+      });
+    } finally {
+      setIsSyncingWa(false);
+    }
+  };
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -258,17 +330,45 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               <h2 className="text-base font-bold text-slate-900 tracking-tight">
                 Customer Profiling
               </h2>
-              <span className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80">
-                NocoDB Live · Server-Side Pagination
+              <span
+                className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80"
+                title={
+                  syncStatus?.lastSyncAt
+                    ? `Auto-Sync WA Commerce (PAID only) aktif tiap 15 menit · Terakhir cek: ${new Date(syncStatus.lastSyncAt).toLocaleString('id-ID')} · ${formatNumber(syncStatus.syncedOrderCount)} order PAID tersinkron`
+                    : 'Auto-Sync WA Commerce (PAID only) aktif tiap 15 menit'
+                }
+              >
+                Auto-Sync WA Commerce (PAID) · Tiap 15 Menit
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              348K+ customer unik lintas Shopee, TikTok, Tokopedia, Lazada &amp; WA Commerce — data profil, histori belanja &amp; preferensi produk.
+              {formatNumber(liveTotalCustomers)} customer unik (100% PAID) lintas Shopee, TikTok, Tokopedia, Lazada &amp; WA Commerce.
+              {syncStatus?.lastSyncAt && (
+                <span className="text-slate-400">
+                  {' '}· Sync WA terakhir:{' '}
+                  {new Date(syncStatus.lastSyncAt).toLocaleTimeString('id-ID', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}{' '}
+                  WIB
+                </span>
+              )}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncWacommerce}
+            disabled={isSyncingWa}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#127a60] border border-emerald-200 text-xs font-semibold transition disabled:opacity-60"
+            title="Tarik order WA Commerce berstatus PAID terbaru dari API ke NocoDB sekarang (otomatis anti-duplikat)"
+          >
+            <CloudDownload className={`w-3.5 h-3.5 ${isSyncingWa ? 'animate-bounce' : ''}`} />
+            <span>{isSyncingWa ? 'Menyinkronkan...' : 'Sync WA Commerce'}</span>
+          </button>
+
           <button
             type="button"
             onClick={handleExportCsvBatch}
@@ -293,10 +393,37 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#127a60] ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{syncedAt ? `Sync ${syncedAt}` : 'Refresh'}</span>
+            <span>{syncedAt ? `Refresh ${syncedAt}` : 'Refresh'}</span>
           </button>
         </div>
       </div>
+
+      {syncNotice && (
+        <div
+          className={`rounded-xl px-3.5 py-2.5 border text-xs flex items-center justify-between gap-3 ${
+            syncNotice.tone === 'emerald'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {syncNotice.tone === 'emerald' ? (
+              <CheckCircle2 className="w-4 h-4 text-[#127a60] shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span className="font-medium">{syncNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncNotice(null)}
+            className="p-0.5 rounded hover:bg-black/5 transition shrink-0"
+            aria-label="Tutup notifikasi"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Quick-Filter KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -318,7 +445,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             <Users className="w-4 h-4 text-[#127a60]" />
           </div>
           <div className="text-xl font-bold text-slate-900 mt-1 font-mono">
-            {formatNumber(MASTER_DB_STATS.totalUniqueCustomers)}
+            {formatNumber(liveTotalCustomers)}
           </div>
           <div className="text-3xs text-slate-500 mt-0.5">1 baris = 1 nomor WA valid</div>
         </button>
@@ -437,8 +564,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             }}
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
           >
-            <option value="all">Tahun Aktif: Semua (2022–2026 · 348.688)</option>
-            <option value="2026">Aktif 2026 — WA Commerce (2.430)</option>
+            <option value="all">Tahun Aktif: Semua (2022–2026 · {formatNumber(liveTotalCustomers)})</option>
+            <option value="2026">Aktif 2026 — WA Commerce ({formatNumber(liveActive2026)})</option>
             <option value="loyal">Loyal Lintas Tahun 2022–2026 (8.980)</option>
             <option value="2025">Aktif 2025 (22.631)</option>
             <option value="2025_only">Baru di 2025 Saja (19.726)</option>

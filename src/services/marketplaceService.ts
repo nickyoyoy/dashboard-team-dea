@@ -243,6 +243,68 @@ export function buildWaDraftMessage(rec: MarketplaceCustomerRecord): string {
   return `Halo Kak ${firstName}, terima kasih sudah pernah order Scentplus${prodText}! Khusus untuk pelanggan setia kami, ada promo spesial & bundling terbaru minggu ini. Boleh kami kirimkan katalog promonya, Kak?`;
 }
 
+export interface WacommerceSyncStatus {
+  ok: boolean;
+  configured: boolean;
+  lastSyncAt: string | null;
+  syncedOrderCount: number;
+  lastSummary?: {
+    source?: string;
+    newOrders?: number;
+    newCustomers?: number;
+    updatedCustomers?: number;
+    totalSyncedOrders?: number;
+    syncedAt?: string;
+  } | null;
+  liveTotals?: {
+    totalCustomers: number;
+    active2026: number;
+  };
+}
+
+export interface WacommerceSyncResult {
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  newOrders?: number;
+  newCustomers?: number;
+  updatedCustomers?: number;
+  skippedNoPhone?: number;
+  syncedOrderCount?: number;
+  totalSyncedOrders?: number;
+  lastSyncAt?: string;
+  syncedAt?: string;
+  durationMs?: number;
+  liveTotals?: {
+    totalCustomers: number;
+    active2026: number;
+  };
+  error?: string;
+}
+
+export async function fetchWacommerceSyncStatus(): Promise<WacommerceSyncStatus> {
+  const res = await fetch('/api/nocodb/marketplace?action=sync-status', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    throw new Error(`Sync status API error (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function triggerWacommercePaidSync(): Promise<WacommerceSyncResult> {
+  const res = await fetch('/api/nocodb/marketplace?action=sync-wacommerce', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Gagal sinkronisasi WA Commerce (HTTP ${res.status})`);
+  }
+  return data;
+}
+
 export function buildWaBroadcastLink(rec: MarketplaceCustomerRecord): string {
   return `https://wa.me/${rec.kontak}?text=${encodeURIComponent(buildWaDraftMessage(rec))}`;
 }

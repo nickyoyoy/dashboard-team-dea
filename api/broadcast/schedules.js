@@ -7,6 +7,8 @@
  * DELETE /api/broadcast/schedules?id=123        -> delete/cancel a scheduled broadcast
  */
 
+import { syncWacommercePaidToNocoDB } from '../nocodb/marketplace.js';
+
 const DEFAULT_NOCODB_URL =
   'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io';
 const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
@@ -243,6 +245,21 @@ export default async function handler(req, res) {
       const runId = Number(urlObj.searchParams.get('runId') || 0);
       if (runDue || runId) {
         const result = await runDueSchedules(cfg, headers, recordsUrl, runId);
+        // Auto-sync WA Commerce PAID orders -> NocoDB every 15 min via existing Dokploy cron
+        if (runDue && !runId) {
+          try {
+            const syncRes = await syncWacommercePaidToNocoDB({
+              minIntervalMinutes: 15,
+              source: 'dokploy_cron',
+            });
+            result.body.wacommerceSync = syncRes;
+          } catch (syncErr) {
+            result.body.wacommerceSync = {
+              ok: false,
+              error: syncErr && syncErr.message ? syncErr.message : 'WA Commerce auto-sync error',
+            };
+          }
+        }
         res.statusCode = result.statusCode;
         return res.end(JSON.stringify(result.body));
       }
