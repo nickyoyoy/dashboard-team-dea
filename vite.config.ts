@@ -176,6 +176,27 @@ export default defineConfig({
             res.end(JSON.stringify({ ok: false, error: message }));
           }
         });
+
+        const wahaRoutes = [
+          ['/api/waha/session', './api/waha/session.js'],
+          ['/api/waha/chats', './api/waha/chats.js'],
+          ['/api/waha/messages', './api/waha/messages.js'],
+          ['/api/waha/send', './api/waha/send.js'],
+        ] as const;
+
+        for (const [route, modPath] of wahaRoutes) {
+          server.middlewares.use(route, async (req, res) => {
+            try {
+              const { default: handler } = await import(modPath);
+              await handler(req, res);
+            } catch (err: unknown) {
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              const message = err instanceof Error ? err.message : `Failed on ${route}`;
+              res.end(JSON.stringify({ ok: false, error: message }));
+            }
+          });
+        }
       },
     },
   ],

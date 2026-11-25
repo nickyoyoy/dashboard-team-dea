@@ -44,10 +44,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   }[] = [
     {
       id: 'live-chats',
-      label: 'Live Chats & Inbox (WA)',
-      shortLabel: 'Live Chats',
+      label: 'Live Chats (WA Tri)',
+      shortLabel: 'WA Tri',
       icon: MessageSquare,
-      badge: 'Live',
+      badge: 'WAHA',
       badgeTone: 'emerald',
       section: 'operasional',
     },

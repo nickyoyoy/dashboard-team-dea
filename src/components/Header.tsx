@@ -14,8 +14,8 @@ interface HeaderProps {
 
 const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
   'live-chats': {
-    title: 'Live Chats & Inbox (WA)',
-    subtitle: 'Pantau percakapan WACommerce realtime & riwayat marketplace customer',
+    title: 'Live Chats & Inbox (WA Business Tri)',
+    subtitle: 'Balas chat & broadcast langsung dari nomor WA Business Tri tanpa pegang HP',
   },
   'broadcast-center': {
     title: 'Broadcast Center',

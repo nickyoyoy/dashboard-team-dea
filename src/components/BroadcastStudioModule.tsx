@@ -168,14 +168,14 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     handleOpenSingleInLiveChat(targets[0], 0);
   };
 
-  // Direct sequential batch send via WACommerce Live Chat API (with safe 2s delay)
+  // Direct sequential batch send via WA Business Tri (WAHA) with safe 4s delay
   const handleSendBatchDirectly = async () => {
     if (targets.length === 0 || isSendingBatch) return;
     setIsSendingBatch(true);
     stopBatchRef.current = false;
     setBatchStatusMsg({
       tone: 'emerald',
-      text: `Memulai pengiriman batch ke Live Chat WACommerce (jeda aman 2 detik/pesan)...`,
+      text: `Memulai pengiriman batch via WhatsApp Business Tri (jeda aman 4 detik/pesan)...`,
     });
 
     let successCount = 0;
@@ -192,29 +192,20 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       if (sentIds.has(rec.id)) continue;
 
       try {
-        const res = await fetch('/api/wacommerce/send-message', {
+        const res = await fetch('/api/waha/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             waId: rec.kontak,
-            body: renderTemplate(messageTemplate, rec),
+            text: renderTemplate(messageTemplate, rec),
           }),
         });
         const data = await res.json();
 
-        if (!res.ok) {
-          if (data?.needsScope) {
-            setBatchStatusMsg({
-              tone: 'amber',
-              text:
-                data.error ||
-                'API Key WACommerce masih read-only (butuh izin messages:write). Sementara itu kamu bisa klik "Buka Antrean di Live Chat" untuk meluncur ke tiap kontak.',
-            });
-            break;
-          }
+        if (!res.ok || !data.ok) {
           setBatchStatusMsg({
             tone: 'rose',
-            text: `Gagal mengirim ke ${rec.nama}: ${data?.error || `HTTP ${res.status}`}`,
+            text: `Gagal mengirim ke ${rec.nama}: ${data?.error || `HTTP ${res.status}`}. Pastikan WA Business Tri sudah di-scan QR di tab Live Chats.`,
           });
           break;
         }
@@ -227,17 +218,17 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         });
         setBatchStatusMsg({
           tone: 'emerald',
-          text: `Mengirim ke Live Chat WACommerce: ${successCount}/${targets.length} terkirim...`,
+          text: `Mengirim via WA Business Tri: ${successCount}/${targets.length} terkirim...`,
         });
 
-        // Safe anti-banned spacing (2 seconds between messages)
+        // Safe anti-banned spacing (4 seconds between messages)
         if (i < targets.length - 1) {
-          await new Promise((r) => setTimeout(r, 2000));
+          await new Promise((r) => setTimeout(r, 4000));
         }
       } catch (err: unknown) {
         setBatchStatusMsg({
           tone: 'rose',
-          text: err instanceof Error ? err.message : 'Koneksi ke WACommerce terputus.',
+          text: err instanceof Error ? err.message : 'Koneksi ke server WA Tri terputus.',
         });
         break;
       }
@@ -293,11 +284,11 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           <ShieldCheck className="w-5 h-5 text-[#127a60] shrink-0 mt-0.5" />
           <div>
             <div className="text-xs font-bold text-emerald-950">
-              Terhubung Langsung ke Live Chats &amp; WACommerce (Tanpa WA Pribadi)
+              Terhubung Langsung ke WhatsApp Business Tri (Tanpa WA Pribadi)
             </div>
             <p className="text-2xs text-emerald-800 mt-0.5">
               Setelah Target Audience &amp; Template siap, kamu bisa <strong>Buka Antrean di Live Chat</strong>{' '}
-              atau <strong>Kirim Batch Langsung ke Live Chat WACommerce</strong> dengan jeda aman otomatis.
+              atau <strong>Kirim Batch Langsung via WA Business Tri</strong> dengan jeda aman otomatis 4 detik/pesan.
             </p>
           </div>
         </div>
