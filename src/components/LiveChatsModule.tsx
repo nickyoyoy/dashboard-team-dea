@@ -31,6 +31,10 @@ import {
   Plus,
   Trash2,
   Maximize2,
+  Bell,
+  BellOff,
+  Smile,
+  Tag,
 } from 'lucide-react';
 import { LiveChatIntent, LiveChatQueueItem } from '../types';
 import { formatCurrencyIDR, formatNumber } from '../utils/formatters';
@@ -64,12 +68,20 @@ interface WahaPoll {
   multipleAnswers?: boolean;
 }
 
+interface WahaLabel {
+  id: string;
+  name: string;
+  colorHex: string;
+}
+
 interface WahaMessage {
   id: string;
   direction: 'in' | 'out';
   createdAt: string;
   timestamp: number;
   body: string;
+  senderName?: string | null;
+  participant?: string | null;
   hasMedia?: boolean;
   mediaUrl?: string | null;
   mediaType?: 'image' | 'video' | 'audio' | 'document' | 'sticker' | null;
@@ -103,6 +115,106 @@ interface MasterDbProfile {
 type ChatFilter = 'ALL' | 'PERSONAL' | 'UNREAD' | 'GROUP';
 
 const MAX_UPLOAD_BYTES = 3.2 * 1024 * 1024; // Safe under Vercel 4.5MB JSON/base64 limit
+
+const EMOJI_GROUPS: { label: string; emojis: string[] }[] = [
+  {
+    label: 'CS & Ramah',
+    emojis: ['🙏', '😊', '🥰', '🫶🏻', '✨', '👋', '👍', '❤️', '🔥', '🎉', '💐', '🤩'],
+  },
+  {
+    label: 'Ekspresi',
+    emojis: ['😄', '😁', '😂', '🥹', '😍', '😘', '🤗', '😉', '😌', '😭', '😅', '🙏🏻'],
+  },
+  {
+    label: 'Promo & Order',
+    emojis: ['🛍️', '🎁', '📦', '🚚', '💳', '✅', '⭐', '💯', '⚡', '💥', '🏷️', '📌'],
+  },
+  {
+    label: 'Parfum & Gestur',
+    emojis: ['🧴', '🌸', '🌿', '💫', '👑', '💎', '👌', '🤝', '💪', '🙌', '👉', '👇'],
+  },
+];
+
+const MEMBER_NAME_COLORS = [
+  'text-emerald-700',
+  'text-blue-700',
+  'text-purple-700',
+  'text-amber-700',
+  'text-rose-700',
+  'text-teal-700',
+  'text-indigo-700',
+  'text-orange-700',
+];
+
+function getMemberColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return MEMBER_NAME_COLORS[Math.abs(hash) % MEMBER_NAME_COLORS.length];
+}
+
+function playNotificationChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.12);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  } catch {
+    // Ignore autoplay restriction before user interaction
+  }
+}
+
+const ChatAvatar: React.FC<{ chatId: string; name: string; waId: string; sizeClass?: string }> = ({
+  chatId,
+  name,
+  waId,
+  sizeClass = 'w-10 h-10',
+}) => {
+  const [imgFailed, setImgFailed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [chatId]);
+
+  if (imgFailed || !chatId) {
+    return (
+      <div
+        className={`${sizeClass} rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs`}
+      >
+        {getInitials(name, waId)}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs overflow-hidden relative`}
+    >
+      <span>{getInitials(name, waId)}</span>
+      <img
+        src={`/api/waha/avatar?chatId=${encodeURIComponent(chatId)}`}
+        alt={name}
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className="absolute inset-0 w-full h-full object-cover"
+      />
+    </div>
+  );
+};
 
 function getInitials(name: string, waId: string): string {
   const clean = (name || '').replace(/[^a-zA-Z0-9\s]/g, '').trim();
@@ -178,9 +290,32 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
   // Active conversation state
   const [selectedChat, setSelectedChat] = useState<WahaChatItem | null>(null);
   const [messages, setMessages] = useState<WahaMessage[]>([]);
+  const [chatLabels, setChatLabels] = useState<WahaLabel[]>([]);
   const [masterProfile, setMasterProfile] = useState<MasterDbProfile | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
+
+  // WA Business Labels state
+  const [allLabels, setAllLabels] = useState<WahaLabel[]>([]);
+  const [selectedLabelFilter, setSelectedLabelFilter] = useState<string>('');
+  const [labelFilterChatIds, setLabelFilterChatIds] = useState<Set<string> | null>(null);
+  const [showLabelEditor, setShowLabelEditor] = useState<boolean>(false);
+  const [isSavingLabels, setIsSavingLabels] = useState<boolean>(false);
+
+  // Notifications state (Sound + Browser Desktop Notification + Tab Badge)
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dbs_livechat_notif') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const lastKnownChatTsRef = useRef<Map<string, number>>(new Map());
+  const hasSeededChatsRef = useRef<boolean>(false);
+
+  // Emoji picker state
+  const [showEmojiPicker, setShowEmojiPicker] = useState<boolean>(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Lightbox image preview
   const [lightboxImage, setLightboxImage] = useState<{ url: string; filename?: string } | null>(
@@ -299,15 +434,148 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
         if (!res.ok || !json.ok) {
           throw new Error(json.error || `HTTP ${res.status}`);
         }
-        setChats(Array.isArray(json.list) ? json.list : []);
+        const nextList: WahaChatItem[] = Array.isArray(json.list) ? json.list : [];
+        setChats(nextList);
+
+        // Detect new incoming messages (PC or Group) for sound & browser notification
+        if (hasSeededChatsRef.current && notifEnabled) {
+          const newlyArrived: WahaChatItem[] = [];
+          for (const item of nextList) {
+            const prevTs = lastKnownChatTsRef.current.get(item.chatId) || 0;
+            if (item.updatedAt > prevTs && item.needsReply) {
+              newlyArrived.push(item);
+            }
+          }
+          if (newlyArrived.length > 0) {
+            playNotificationChime();
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              const first = newlyArrived[0];
+              try {
+                new Notification(
+                  first.isGroup ? `Grup: ${first.name}` : `Pesan baru: ${first.name}`,
+                  {
+                    body: first.lastMessage || 'Pesan masuk baru di WA Business Tri',
+                    tag: first.chatId,
+                  }
+                );
+              } catch {
+                // Ignore browser notification errors
+              }
+            }
+          }
+        }
+        for (const item of nextList) {
+          const prevTs = lastKnownChatTsRef.current.get(item.chatId) || 0;
+          if (item.updatedAt > prevTs) {
+            lastKnownChatTsRef.current.set(item.chatId, item.updatedAt);
+          }
+        }
+        hasSeededChatsRef.current = true;
       } catch (err: unknown) {
         setListError(err instanceof Error ? err.message : 'Gagal memuat daftar chat');
       } finally {
         if (!silent) setIsLoadingList(false);
       }
     },
-    [session.status, debouncedQ]
+    [session.status, debouncedQ, notifEnabled]
   );
+
+  // Fetch WA Business labels once connected
+  useEffect(() => {
+    if (session.status !== 'WORKING') return;
+    fetch('/api/waha/labels')
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.ok && Array.isArray(json.labels)) {
+          setAllLabels(json.labels);
+        }
+      })
+      .catch(() => null);
+  }, [session.status]);
+
+  // Fetch chats belonging to selected WA Business label filter
+  useEffect(() => {
+    if (!selectedLabelFilter) {
+      setLabelFilterChatIds(null);
+      return;
+    }
+    fetch(`/api/waha/labels?labelId=${encodeURIComponent(selectedLabelFilter)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.ok && Array.isArray(json.chatIds)) {
+          setLabelFilterChatIds(new Set(json.chatIds));
+        } else {
+          setLabelFilterChatIds(new Set());
+        }
+      })
+      .catch(() => setLabelFilterChatIds(new Set()));
+  }, [selectedLabelFilter]);
+
+  const handleToggleNotif = async () => {
+    const next = !notifEnabled;
+    setNotifEnabled(next);
+    try {
+      localStorage.setItem('dbs_livechat_notif', next ? 'on' : 'off');
+    } catch {
+      // ignore
+    }
+    if (next) {
+      playNotificationChime();
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => null);
+      }
+    }
+  };
+
+  const handleToggleChatLabel = async (label: WahaLabel) => {
+    if (!selectedChat || isSavingLabels) return;
+    const exists = chatLabels.some((l) => l.id === label.id);
+    const nextLabels = exists
+      ? chatLabels.filter((l) => l.id !== label.id)
+      : [...chatLabels, label];
+
+    setIsSavingLabels(true);
+    try {
+      const res = await fetch('/api/waha/labels', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chatId: selectedChat.chatId,
+          labelIds: nextLabels.map((l) => l.id),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setChatLabels(nextLabels);
+      } else {
+        setSendFeedback({
+          tone: 'rose',
+          text: json.error || 'Gagal memperbarui label WA Business',
+        });
+      }
+    } catch {
+      setSendFeedback({ tone: 'rose', text: 'Gagal terhubung ke server label WA Tri' });
+    } finally {
+      setIsSavingLabels(false);
+    }
+  };
+
+  const handleInsertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setDraftText((prev) => prev + emoji);
+      return;
+    }
+    const start = el.selectionStart ?? draftText.length;
+    const end = el.selectionEnd ?? draftText.length;
+    const next = draftText.slice(0, start) + emoji + draftText.slice(end);
+    setDraftText(next);
+    setTimeout(() => {
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    }, 10);
+  };
 
   useEffect(() => {
     if (session.status !== 'WORKING') return;
@@ -323,9 +591,12 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
         setIsLoadingDetail(true);
         setSendFeedback(null);
         setMessages([]);
+        setChatLabels([]);
         setMasterProfile(null);
         setPendingAttachment(null);
         setShowPollComposer(false);
+        setShowLabelEditor(false);
+        setShowEmojiPicker(false);
       }
       if (prefillDraft !== undefined) {
         setDraftText(prefillDraft);
@@ -339,6 +610,9 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
         const json = await res.json();
         if (res.ok && json.ok) {
           setMessages(Array.isArray(json.messages) ? json.messages : []);
+          if (Array.isArray(json.chatLabels)) {
+            setChatLabels(json.chatLabels);
+          }
           if (!silent || !masterProfile) {
             setMasterProfile(json.masterProfile || null);
           }
@@ -804,7 +1078,20 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
     (c) => c.unreadCount > 0 || Boolean(c.needsReply)
   ).length;
 
+  // Update browser tab title with live unanswered count
+  useEffect(() => {
+    const baseTitle = 'Scentplus DBS CRM — Live Chat';
+    document.title =
+      unreadOrPendingCount > 0 ? `(${unreadOrPendingCount}) ${baseTitle}` : baseTitle;
+    return () => {
+      document.title = baseTitle;
+    };
+  }, [unreadOrPendingCount]);
+
   const visibleChats = chats.filter((c) => {
+    if (selectedLabelFilter && labelFilterChatIds) {
+      if (!labelFilterChatIds.has(c.chatId)) return false;
+    }
     if (chatFilter === 'PERSONAL') return !c.isGroup;
     if (chatFilter === 'GROUP') return c.isGroup;
     if (chatFilter === 'UNREAD') return c.unreadCount > 0 || Boolean(c.needsReply);
@@ -948,15 +1235,38 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                   {formatNumber(visibleChats.length)}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => fetchChats(false)}
-                disabled={isLoadingList}
-                title="Refresh chat WA Tri"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-[#127a60] hover:bg-emerald-50 transition"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleToggleNotif}
+                  title={
+                    notifEnabled
+                      ? 'Notifikasi suara & browser aktif (klik untuk matikan)'
+                      : 'Aktifkan notifikasi suara & browser'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-3xs font-semibold transition ${
+                    notifEnabled
+                      ? 'bg-emerald-50 text-[#127a60] border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-slate-50 text-slate-400 border-slate-200 hover:text-slate-600'
+                  }`}
+                >
+                  {notifEnabled ? (
+                    <Bell className="w-3 h-3" />
+                  ) : (
+                    <BellOff className="w-3 h-3" />
+                  )}
+                  <span>{notifEnabled ? 'Notif ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fetchChats(false)}
+                  disabled={isLoadingList}
+                  title="Refresh chat WA Tri"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#127a60] hover:bg-emerald-50 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
             </div>
 
             <div className="relative">
@@ -999,6 +1309,33 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                 </button>
               ))}
             </div>
+            {allLabels.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <select
+                  value={selectedLabelFilter}
+                  onChange={(e) => setSelectedLabelFilter(e.target.value)}
+                  className="flex-1 px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-slate-50/70 text-slate-700 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                >
+                  <option value="">Semua Label WA Business ({allLabels.length})</option>
+                  {allLabels.map((lbl) => (
+                    <option key={lbl.id} value={lbl.id}>
+                      🏷️ {lbl.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedLabelFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLabelFilter('')}
+                    className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                    title="Reset filter label"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Scrollable List */}
@@ -1040,9 +1377,7 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                         : 'hover:bg-slate-50/90'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                      {getInitials(c.name, c.waId)}
-                    </div>
+                    <ChatAvatar chatId={c.chatId} name={c.name} waId={c.waId} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-xs text-slate-900 truncate">
@@ -1141,48 +1476,130 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
               )}
 
               {/* Conversation Header */}
-              <div className="p-3.5 bg-white border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChat(null)}
-                    className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                  <div className="w-10 h-10 rounded-xl bg-[#00a86b] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                    {getInitials(selectedChat.name, selectedChat.waId)}
+              <div className="p-3.5 bg-white border-b border-slate-200/80 space-y-2 shrink-0 relative">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChat(null)}
+                      className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <ChatAvatar
+                      chatId={selectedChat.chatId}
+                      name={selectedChat.name}
+                      waId={selectedChat.waId}
+                    />
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-sm text-slate-900 truncate">
+                        {selectedChat.name}
+                      </h3>
+                      <div className="flex items-center gap-2 text-2xs text-slate-500 font-mono">
+                        <span>{selectedChat.isGroup ? 'Grup WhatsApp' : selectedChat.waId}</span>
+                        {!selectedChat.isGroup && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPhone(selectedChat.waId)}
+                            className="text-slate-400 hover:text-[#127a60]"
+                            title="Salin nomor WA"
+                          >
+                            {copiedPhone ? (
+                              <Check className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-sm text-slate-900 truncate">
-                      {selectedChat.name}
-                    </h3>
-                    <div className="flex items-center gap-2 text-2xs text-slate-500 font-mono">
-                      <span>{selectedChat.waId}</span>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {allLabels.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => handleCopyPhone(selectedChat.waId)}
-                        className="text-slate-400 hover:text-[#127a60]"
-                        title="Salin nomor WA"
+                        onClick={() => setShowLabelEditor((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                          showLabelEditor
+                            ? 'bg-[#127a60] text-white border-[#127a60]'
+                            : 'bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-[#127a60] border-slate-200'
+                        }`}
+                        title="Atur Label WA Business"
                       >
-                        {copiedPhone ? (
-                          <Check className="w-3 h-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
+                        <Tag className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Label</span>
                       </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openChat(selectedChat, undefined, false)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDetail ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">Muat Ulang</span>
+                    </button>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => openChat(selectedChat, undefined, false)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDetail ? 'animate-spin' : ''}`} />
-                  <span>Muat Ulang</span>
-                </button>
+                {/* Active Chat WA Business Labels Row */}
+                {chatLabels.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {chatLabels.map((lbl) => (
+                      <span
+                        key={lbl.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-semibold border bg-slate-50 text-slate-800 border-slate-200"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: lbl.colorHex }}
+                        />
+                        <span>{lbl.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Label Editor Popover */}
+                {showLabelEditor && allLabels.length > 0 && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between text-2xs font-bold text-slate-700">
+                      <span>Pilih Label WA Business untuk chat ini:</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowLabelEditor(false)}
+                        className="text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                      {allLabels.map((lbl) => {
+                        const active = chatLabels.some((c) => c.id === lbl.id);
+                        return (
+                          <button
+                            key={lbl.id}
+                            type="button"
+                            disabled={isSavingLabels}
+                            onClick={() => handleToggleChatLabel(lbl)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold border transition ${
+                              active
+                                ? 'bg-[#127a60] text-white border-[#127a60]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: active ? '#fff' : lbl.colorHex }}
+                            />
+                            <span>{lbl.name}</span>
+                            {active && <Check className="w-3 h-3" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Cross-Channel Intelligence Banner (NocoDB 252K) */}
@@ -1248,11 +1665,19 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                           <div className="flex items-center justify-between gap-3 text-3xs">
                             <span
                               className={`font-bold inline-flex items-center gap-1 ${
-                                isOut ? 'text-[#127a60]' : 'text-slate-600'
+                                isOut
+                                  ? 'text-[#127a60]'
+                                  : selectedChat.isGroup && m.senderName
+                                  ? getMemberColor(m.senderName)
+                                  : 'text-slate-600'
                               }`}
                             >
                               {isOut && <UserCheck className="w-3 h-3" />}
-                              {isOut ? 'WA Business Tri' : selectedChat.name}
+                              {isOut
+                                ? 'WA Business Tri'
+                                : selectedChat.isGroup
+                                ? m.senderName || 'Anggota Grup'
+                                : selectedChat.name}
                             </span>
                             <span className="text-slate-400 inline-flex items-center gap-0.5 whitespace-nowrap">
                               <Clock className="w-2.5 h-2.5" />
@@ -1636,6 +2061,24 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
 
                       <button
                         type="button"
+                        onClick={() => {
+                          setShowEmojiPicker((v) => !v);
+                          setShowPollComposer(false);
+                        }}
+                        disabled={isSending}
+                        title="Sisipkan Emoji"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-2xs font-semibold transition ${
+                          showEmojiPicker
+                            ? 'bg-[#127a60] text-white border-[#127a60]'
+                            : 'bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border-slate-200/80'
+                        }`}
+                      >
+                        <Smile className="w-3.5 h-3.5" />
+                        <span>Emoji</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={handleStartRecording}
                         disabled={isSending}
                         title="Rekam Voice Note langsung dari mic laptop"
@@ -1646,9 +2089,35 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                       </button>
                     </div>
 
+                    {/* Emoji Picker Panel */}
+                    {showEmojiPicker && (
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 max-h-44 overflow-y-auto">
+                        {EMOJI_GROUPS.map((grp) => (
+                          <div key={grp.label} className="space-y-1">
+                            <div className="text-3xs font-bold uppercase tracking-wider text-slate-400">
+                              {grp.label}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {grp.emojis.map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => handleInsertEmoji(em)}
+                                  className="w-8 h-8 rounded-lg hover:bg-white hover:shadow-2xs border border-transparent hover:border-slate-200 text-base flex items-center justify-center transition"
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Textarea + Send Button */}
                     <div className="flex items-end gap-2">
                       <textarea
+                        ref={textareaRef}
                         rows={2}
                         value={draftText}
                         onChange={(e) => setDraftText(e.target.value)}

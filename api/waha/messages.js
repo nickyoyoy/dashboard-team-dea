@@ -142,7 +142,21 @@ export default async function handler(req, res) {
       ).catch(() => null);
     }
 
-    const [wahaRes, nocoRes] = await Promise.all([wahaPromise, nocoPromise]);
+    const labelsPromise = fetch(
+      `${baseUrl}/api/default/labels/chats/${encodeURIComponent(chatId)}`,
+      {
+        headers: {
+          'X-Api-Key': apiKey,
+          Accept: 'application/json',
+        },
+      }
+    ).catch(() => null);
+
+    const [wahaRes, nocoRes, labelsRes] = await Promise.all([
+      wahaPromise,
+      nocoPromise,
+      labelsPromise,
+    ]);
 
     let messages = [];
     if (wahaRes && wahaRes.ok) {
@@ -175,6 +189,17 @@ export default async function handler(req, res) {
             const mediaType =
               m.hasMedia || mediaUrl ? detectMediaType(mimetype, m) : null;
             const poll = extractPoll(m);
+            const participantRaw =
+              m.participant || m._data?.key?.participant || '';
+            const participantId = participantRaw
+              ? String(participantRaw).split('@')[0]
+              : '';
+            const senderName = m.fromMe
+              ? 'WA Business Tri'
+              : String(m._data?.pushName || '').trim() ||
+                (chatId.endsWith('@g.us') && participantId
+                  ? `+${participantId}`
+                  : null);
 
             return {
               id: String(m.id || `${ms}-${Math.random()}`),
@@ -182,6 +207,8 @@ export default async function handler(req, res) {
               createdAt: ms ? new Date(ms).toISOString() : '',
               timestamp: ms,
               body: extractBody(m),
+              senderName,
+              participant: participantId || null,
               hasMedia: Boolean(m.hasMedia || mediaUrl),
               mediaUrl,
               mediaType,
@@ -193,6 +220,24 @@ export default async function handler(req, res) {
             };
           })
           .sort((a, b) => a.timestamp - b.timestamp);
+      }
+    }
+
+    let chatLabels = [];
+    if (labelsRes && labelsRes.ok) {
+      try {
+        const rawLabels = await labelsRes.json();
+        if (Array.isArray(rawLabels)) {
+          chatLabels = rawLabels
+            .filter((l) => l && l.name && (!l.type || l.type === 5))
+            .map((l) => ({
+              id: String(l.id),
+              name: String(l.name).trim(),
+              colorHex: l.colorHex || '#127a60',
+            }));
+        }
+      } catch {
+        // Non-fatal
       }
     }
 
@@ -217,6 +262,7 @@ export default async function handler(req, res) {
         chatId,
         waId: lookupWa,
         messages,
+        chatLabels,
         masterProfile,
       })
     );
