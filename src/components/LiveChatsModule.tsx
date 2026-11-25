@@ -15,8 +15,18 @@ import {
   ArrowLeft,
   AlertCircle,
   Tag,
+  Send,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from 'lucide-react';
+import { LiveChatIntent, LiveChatQueueItem } from '../types';
 import { formatCurrencyIDR, formatNumber } from '../utils/formatters';
+
+interface LiveChatsModuleProps {
+  initialIntent?: LiveChatIntent | null;
+  onClearIntent?: () => void;
+}
 
 interface ChatListItem {
   waId: string;
@@ -117,7 +127,10 @@ function getStatusBadgeStyle(status: string): string {
   return 'bg-slate-100 text-slate-600 border-slate-200';
 }
 
-export const LiveChatsModule: React.FC = () => {
+export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
+  initialIntent,
+  onClearIntent,
+}) => {
   // List state
   const [chats, setChats] = useState<ChatListItem[]>([]);
   const [totalAllTime, setTotalAllTime] = useState<number>(0);
@@ -146,6 +159,18 @@ export const LiveChatsModule: React.FC = () => {
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
+
+  // Composer & Broadcast Queue state
+  const [draftText, setDraftText] = useState<string>('');
+  const [isSending, setIsSending] = useState<boolean>(false);
+  const [sendFeedback, setSendFeedback] = useState<{
+    tone: 'emerald' | 'amber' | 'rose';
+    text: string;
+    needsScope?: boolean;
+  } | null>(null);
+  const [copiedDraft, setCopiedDraft] = useState<boolean>(false);
+  const [broadcastQueue, setBroadcastQueue] = useState<LiveChatQueueItem[]>([]);
+  const [queueIdx, setQueueIdx] = useState<number>(0);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -192,28 +217,37 @@ export const LiveChatsModule: React.FC = () => {
     fetchChatList(0, false, false);
   }, [fetchChatList]);
 
-  const openChat = async (chat: ChatListItem) => {
+  const openChat = useCallback(async (chat: ChatListItem, prefillDraft?: string) => {
     setSelectedChat(chat);
     setIsLoadingDetail(true);
     setDetailError(null);
+    setSendFeedback(null);
     setDetailMeta(null);
     setMessages([]);
     setMasterProfile(null);
+    if (prefillDraft !== undefined) {
+      setDraftText(prefillDraft);
+    }
 
     try {
       const res = await fetch(
         `/api/wacommerce/chat-detail?waId=${encodeURIComponent(chat.waId)}`
       );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'Gagal memuat isi percakapan');
 
-      setDetailMeta(json.data?.chat || null);
-      const rawMsgs: ChatMessage[] = Array.isArray(json.data?.messages)
-        ? [...json.data.messages].reverse()
-        : [];
-      setMessages(rawMsgs);
-      setMasterProfile(json.masterProfile || null);
+      if (res.ok && json.ok) {
+        setDetailMeta(json.data?.chat || null);
+        const rawMsgs: ChatMessage[] = Array.isArray(json.data?.messages)
+          ? [...json.data.messages].reverse()
+          : [];
+        setMessages(rawMsgs);
+        setMasterProfile(json.masterProfile || null);
+      } else if (res.status === 404) {
+        // Customer is from Master Database 252K and has no previous WACommerce chat yet
+        setMessages([]);
+      } else {
+        setDetailError(json.error || `HTTP ${res.status}`);
+      }
 
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -223,12 +257,115 @@ export const LiveChatsModule: React.FC = () => {
     } finally {
       setIsLoadingDetail(false);
     }
+  }, []);
+
+  // Handle incoming intent from Master Database or Broadcast Center!
+  useEffect(() => {
+    if (!initialIntent) return;
+    if (initialIntent.queue && initialIntent.queue.length > 0) {
+      setBroadcastQueue(initialIntent.queue);
+      setQueueIdx(initialIntent.queueIndex || 0);
+    } else {
+      setBroadcastQueue([]);
+      setQueueIdx(0);
+    }
+    openChat(
+      {
+        waId: initialIntent.waId,
+        name: initialIntent.name,
+        status: '',
+        updatedAt: Date.now(),
+        msgCount: 0,
+        unreadCount: 0,
+      },
+      initialIntent.draftMessage
+    );
+    onClearIntent?.();
+  }, [initialIntent, openChat, onClearIntent]);
+
+  const handleStepQueue = (nextIdx: number) => {
+    if (nextIdx < 0 || nextIdx >= broadcastQueue.length) return;
+    const item = broadcastQueue[nextIdx];
+    setQueueIdx(nextIdx);
+    openChat(
+      {
+        waId: item.waId,
+        name: item.name,
+        status: '',
+        updatedAt: Date.now(),
+        msgCount: 0,
+        unreadCount: 0,
+      },
+      item.draftMessage
+    );
+  };
+
+  const handleSendMessage = async () => {
+    if (!selectedChat || !draftText.trim() || isSending) return;
+    setIsSending(true);
+    setSendFeedback(null);
+
+    try {
+      const res = await fetch('/api/wacommerce/send-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          waId: selectedChat.waId,
+          body: draftText.trim(),
+        }),
+      });
+      const json = await res.json();
+
+      if (!res.ok) {
+        setSendFeedback({
+          tone: json?.needsScope ? 'amber' : 'rose',
+          needsScope: Boolean(json?.needsScope),
+          text: json?.error || `Gagal mengirim pesan (HTTP ${res.status})`,
+        });
+        return;
+      }
+
+      // Append sent message bubble immediately
+      const newMsg: ChatMessage = {
+        id: `local-${Date.now()}`,
+        direction: 'out',
+        createdAt: new Date().toISOString(),
+        body: draftText.trim(),
+        sentBy: { name: 'Team Dea (Dashboard)' },
+        statuses: { latest: 'sent' },
+      };
+      setMessages((prev) => [...prev, newMsg]);
+      setDraftText('');
+      setSendFeedback({
+        tone: 'emerald',
+        text: 'Pesan berhasil terkirim via WhatsApp Business WACommerce!',
+      });
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 50);
+    } catch (err: unknown) {
+      setSendFeedback({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal menghubungi server WACommerce',
+      });
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleCopyPhone = (phone: string) => {
     navigator.clipboard.writeText(phone);
     setCopiedPhone(true);
     setTimeout(() => setCopiedPhone(false), 1500);
+  };
+
+  const handleCopyDraftAndOpenWacommerce = () => {
+    if (draftText.trim()) {
+      navigator.clipboard.writeText(draftText.trim());
+      setCopiedDraft(true);
+      setTimeout(() => setCopiedDraft(false), 2000);
+    }
+    window.open('https://dashboard.wacommerce.id/chats', '_blank', 'noopener,noreferrer');
   };
 
   const filterPills: { key: StatusFilter; label: string; count: number }[] = [
@@ -244,11 +381,10 @@ export const LiveChatsModule: React.FC = () => {
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden flex h-[calc(100vh-110px)] min-h-[580px]">
       {/* LEFT PANE: Chat List */}
       <div
-        className={`w-full md:w-[340px] lg:w-[380px] border-r border-slate-200/80 flex flex-col shrink-0 bg-white ${
+        className={`w-full md:w-[330px] lg:w-[360px] border-r border-slate-200/80 flex flex-col shrink-0 bg-white ${
           selectedChat ? 'hidden md:flex' : 'flex'
         }`}
       >
-        {/* Top Search & Refresh */}
         <div className="p-3.5 border-b border-slate-100 space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -279,7 +415,6 @@ export const LiveChatsModule: React.FC = () => {
             />
           </div>
 
-          {/* Status Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {filterPills.map((p) => {
               const active = statusFilter === p.key;
@@ -304,7 +439,6 @@ export const LiveChatsModule: React.FC = () => {
           </div>
         </div>
 
-        {/* Scrollable Chat List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {listError && (
             <div className="p-4 text-xs text-rose-600 bg-rose-50 flex items-center gap-2">
@@ -336,7 +470,7 @@ export const LiveChatsModule: React.FC = () => {
                 <button
                   key={c.waId}
                   type="button"
-                  onClick={() => openChat(c)}
+                  onClick={() => openChat(c, '')}
                   className={`w-full text-left p-3 flex items-start gap-3 transition ${
                     isSelected
                       ? 'bg-emerald-50/80 border-l-2 border-l-[#127a60]'
@@ -385,7 +519,6 @@ export const LiveChatsModule: React.FC = () => {
           )}
         </div>
 
-        {/* Footer: Count & Load More */}
         <div className="p-2.5 border-t border-slate-200/80 bg-slate-50/70 flex items-center justify-between text-2xs text-slate-500 shrink-0">
           <span>
             <strong className="text-slate-800 font-mono">{formatNumber(chats.length)}</strong> dari{' '}
@@ -404,7 +537,7 @@ export const LiveChatsModule: React.FC = () => {
         </div>
       </div>
 
-      {/* RIGHT PANE: Conversation & Cross-Channel Intelligence */}
+      {/* RIGHT PANE: Conversation + Broadcast Queue + Composer */}
       <div
         className={`flex-1 flex flex-col bg-[#F8FAFC] min-w-0 ${
           selectedChat ? 'flex' : 'hidden md:flex'
@@ -419,12 +552,55 @@ export const LiveChatsModule: React.FC = () => {
               Live Chats &amp; Inbox Team Dea
             </h3>
             <p className="text-xs text-slate-500 max-w-sm mt-1">
-              Pilih percakapan di sebelah kiri untuk membaca histori chat CS, atribusi campaign,
-              dan cek otomatis riwayat belanja customer di Master Database 252K.
+              Pilih percakapan di sebelah kiri, atau klik tombol <strong>Live Chat</strong> dari
+              Master Database &amp; Broadcast Center untuk langsung membuka room chat customer di
+              sini.
             </p>
           </div>
         ) : (
           <>
+            {/* Broadcast Queue Strip (when opened from Broadcast Center) */}
+            {broadcastQueue.length > 0 && (
+              <div className="px-4 py-2 bg-emerald-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-700 font-mono font-bold text-2xs">
+                    Antrean Broadcast {queueIdx + 1} / {broadcastQueue.length}
+                  </span>
+                  <span className="text-emerald-100 text-2xs truncate max-w-[240px]">
+                    Target: <strong>{broadcastQueue[queueIdx]?.name}</strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={queueIdx <= 0}
+                    onClick={() => handleStepQueue(queueIdx - 1)}
+                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-2xs font-semibold disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={queueIdx >= broadcastQueue.length - 1}
+                    onClick={() => handleStepQueue(queueIdx + 1)}
+                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-2xs font-semibold disabled:opacity-40"
+                  >
+                    <span>Berikutnya</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastQueue([])}
+                    title="Tutup antrean broadcast"
+                    className="p-1 rounded-lg hover:bg-emerald-800 text-emerald-200"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Conversation Header */}
             <div className="p-3.5 bg-white border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -486,27 +662,26 @@ export const LiveChatsModule: React.FC = () => {
               </div>
 
               <a
-                href={`https://wa.me/${selectedChat.waId}`}
+                href="https://dashboard.wacommerce.id/chats"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-[#127a60] border border-emerald-200 text-xs font-semibold transition shrink-0"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Buka di WhatsApp</span>
+                <span>Buka WACommerce</span>
               </a>
             </div>
 
-            {/* Cross-Channel Intelligence Banner (NocoDB 252K Match!) */}
+            {/* Cross-Channel Intelligence Banner */}
             {masterProfile && (
-              <div className="px-4 py-2.5 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+              <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
                 <div className="flex items-center gap-2 text-amber-900">
                   <Database className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span className="font-bold">Terdeteksi di Master Database (252K):</span>
+                  <span className="font-bold">Master DB (252K):</span>
                   <span>
-                    Pernah belanja di{' '}
-                    <strong>{masterProfile['Sumber Marketplace'] || 'Marketplace'}</strong> (
+                    <strong>{masterProfile['Sumber Marketplace'] || 'Marketplace'}</strong> ·{' '}
                     {masterProfile['Total Order'] || 1}x order ·{' '}
-                    <strong>{formatCurrencyIDR(masterProfile['Total Belanja Rp'])}</strong>)
+                    <strong>{formatCurrencyIDR(masterProfile['Total Belanja Rp'])}</strong>
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-2xs text-amber-800">
@@ -540,8 +715,14 @@ export const LiveChatsModule: React.FC = () => {
                   <span>Memuat histori percakapan &amp; cek Master Database...</span>
                 </div>
               ) : messages.length === 0 ? (
-                <div className="text-center py-12 text-xs text-slate-400">
-                  Belum ada riwayat pesan untuk kontak ini.
+                <div className="text-center py-10 px-4">
+                  <div className="text-xs font-semibold text-slate-600">
+                    Belum ada riwayat chat di WACommerce untuk nomor ini.
+                  </div>
+                  <p className="text-2xs text-slate-400 mt-1">
+                    Draft pesan sudah disiapkan di kotak ketik bawah — kamu bisa langsung kirim
+                    pesan pertama ke customer ini!
+                  </p>
                 </div>
               ) : (
                 messages.map((m) => {
@@ -589,6 +770,51 @@ export const LiveChatsModule: React.FC = () => {
                 })
               )}
               <div ref={messagesEndRef} />
+            </div>
+
+            {/* Bottom Composer Bar (Send via WACommerce Official API) */}
+            <div className="p-3 bg-white border-t border-slate-200/80 space-y-2 shrink-0">
+              {sendFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-2xs border flex flex-wrap items-center justify-between gap-2 ${
+                    sendFeedback.tone === 'emerald'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : sendFeedback.tone === 'amber'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <span>{sendFeedback.text}</span>
+                  {sendFeedback.needsScope && (
+                    <button
+                      type="button"
+                      onClick={handleCopyDraftAndOpenWacommerce}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold shrink-0"
+                    >
+                      {copiedDraft ? 'Tersalin!' : 'Salin Draft & Buka WACommerce'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                <textarea
+                  rows={2}
+                  value={draftText}
+                  onChange={(e) => setDraftText(e.target.value)}
+                  placeholder="Tulis pesan atau edit draft broadcast di sini..."
+                  className="flex-1 p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60] resize-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendMessage}
+                  disabled={isSending || !draftText.trim()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50 shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isSending ? 'Mengirim...' : 'Kirim'}</span>
+                </button>
+              </div>
             </div>
           </>
         )}

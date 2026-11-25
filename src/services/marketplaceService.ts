@@ -213,9 +213,12 @@ export function getSpendTierBadge(spend: number, orders: number): {
   };
 }
 
-export function buildWaBroadcastLink(rec: MarketplaceCustomerRecord): string {
+export function buildWaDraftMessage(rec: MarketplaceCustomerRecord): string {
   const firstName = rec.nama.split(' ')[0] || 'Kak';
   const prodText = rec.produkFavorit ? ` varian *${rec.produkFavorit}*` : '';
-  const msg = `Halo Kak ${firstName}, terima kasih sudah pernah order Scentplus${prodText}! Khusus untuk pelanggan setia kami, ada promo spesial & bundling terbaru minggu ini. Boleh kami kirimkan katalog promonya, Kak?`;
-  return `https://wa.me/${rec.kontak}?text=${encodeURIComponent(msg)}`;
+  return `Halo Kak ${firstName}, terima kasih sudah pernah order Scentplus${prodText}! Khusus untuk pelanggan setia kami, ada promo spesial & bundling terbaru minggu ini. Boleh kami kirimkan katalog promonya, Kak?`;
+}
+
+export function buildWaBroadcastLink(rec: MarketplaceCustomerRecord): string {
+  return `https://wa.me/${rec.kontak}?text=${encodeURIComponent(buildWaDraftMessage(rec))}`;
 }

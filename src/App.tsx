@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { TeamDeaTab } from './types';
+import { TeamDeaTab, LiveChatIntent } from './types';
 import {
   mockCustomerHappinessSummary,
   mockCrmSummary,
@@ -22,6 +22,12 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TeamDeaTab>('live-chats');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [liveChatIntent, setLiveChatIntent] = useState<LiveChatIntent | null>(null);
+
+  const handleOpenInLiveChat = (intent: LiveChatIntent) => {
+    setLiveChatIntent(intent);
+    setActiveTab('live-chats');
+  };
 
   // CRM Live Data (WACOMMERCE REST API)
   const [crmOrders, setCrmOrders] = useState<WacommerceOrderRecord[]>([]);
@@ -84,11 +90,20 @@ export const App: React.FC = () => {
         />
 
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-4">
-          {activeTab === 'live-chats' && <LiveChatsModule />}
+          {activeTab === 'live-chats' && (
+            <LiveChatsModule
+              initialIntent={liveChatIntent}
+              onClearIntent={() => setLiveChatIntent(null)}
+            />
+          )}
 
-          {activeTab === 'broadcast-center' && <BroadcastStudioModule />}
+          {activeTab === 'broadcast-center' && (
+            <BroadcastStudioModule onOpenInLiveChat={handleOpenInLiveChat} />
+          )}
 
-          {activeTab === 'master-database' && <MasterDatabaseModule />}
+          {activeTab === 'master-database' && (
+            <MasterDatabaseModule onOpenInLiveChat={handleOpenInLiveChat} />
+          )}
 
           {activeTab === 'crm-cs' && (
             <CrmModule

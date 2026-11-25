@@ -30,11 +30,18 @@ import {
   MARKETPLACE_OPTIONS,
   queryMarketplaceCustomers,
   getSpendTierBadge,
-  buildWaBroadcastLink,
+  buildWaDraftMessage,
 } from '../services/marketplaceService';
+import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatNumber, formatDateWIB } from '../utils/formatters';
 
-export const MasterDatabaseModule: React.FC = () => {
+interface MasterDatabaseModuleProps {
+  onOpenInLiveChat?: (intent: LiveChatIntent) => void;
+}
+
+export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
+  onOpenInLiveChat,
+}) => {
   // Server-side query state
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -746,15 +753,21 @@ export const MasterDatabaseModule: React.FC = () => {
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <a
-                          href={buildWaBroadcastLink(rec)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenInLiveChat?.({
+                              waId: rec.kontak,
+                              name: rec.nama,
+                              draftMessage: buildWaDraftMessage(rec),
+                            })
+                          }
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200/80 text-2xs font-semibold transition"
+                          title="Buka percakapan customer ini langsung di Live Chats & Inbox"
                         >
                           <MessageCircle className="w-3 h-3" />
-                          <span>Chat WA</span>
-                        </a>
+                          <span>Live Chat</span>
+                        </button>
                       </td>
                     </tr>
                   );

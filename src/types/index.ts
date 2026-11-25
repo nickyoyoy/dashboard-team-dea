@@ -9,6 +9,20 @@ export type TeamDeaTab =
   | 'crm-cs'
   | 'customer-happiness';
 
+export interface LiveChatQueueItem {
+  waId: string;
+  name: string;
+  draftMessage: string;
+}
+
+export interface LiveChatIntent {
+  waId: string;
+  name: string;
+  draftMessage: string;
+  queue?: LiveChatQueueItem[];
+  queueIndex?: number;
+}
+
 export type ChannelFilter = 'all' | 'wacommerce' | 'ecommerce';
 
 export type DatePreset = 'all' | '30d' | '7d' | 'mtd' | 'prev_month' | 'custom';

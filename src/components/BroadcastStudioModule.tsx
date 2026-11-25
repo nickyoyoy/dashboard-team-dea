@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   ShieldCheck,
   Sparkles,
@@ -11,6 +11,10 @@ import {
   Check,
   AlertTriangle,
   Filter,
+  Send,
+  ListChecks,
+  Square,
+  AlertCircle,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -23,7 +27,12 @@ import {
   queryMarketplaceCustomers,
   getSpendTierBadge,
 } from '../services/marketplaceService';
+import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatNumber } from '../utils/formatters';
+
+interface BroadcastStudioModuleProps {
+  onOpenInLiveChat?: (intent: LiveChatIntent) => void;
+}
 
 interface BroadcastTemplate {
   id: string;
@@ -72,7 +81,9 @@ function renderTemplate(template: string, rec?: MarketplaceCustomerRecord): stri
     .replace(/\{provinsi\}/gi, provinsi);
 }
 
-export const BroadcastStudioModule: React.FC = () => {
+export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
+  onOpenInLiveChat,
+}) => {
   // Target Audience Matrix state
   const [tahun, setTahun] = useState<TahunFilter>('loyal');
   const [tier, setTier] = useState<TierFilter>('all');
@@ -93,8 +104,14 @@ export const BroadcastStudioModule: React.FC = () => {
   const [messageTemplate, setMessageTemplate] = useState<string>(PRESET_TEMPLATES[0].body);
   const [copiedTemplate, setCopiedTemplate] = useState<boolean>(false);
 
-  // Session progress tracker (anti double-send)
+  // Batch Live-Send state
   const [sentIds, setSentIds] = useState<Set<number>>(new Set());
+  const [isSendingBatch, setIsSendingBatch] = useState<boolean>(false);
+  const [batchStatusMsg, setBatchStatusMsg] = useState<{
+    tone: 'emerald' | 'amber' | 'rose';
+    text: string;
+  } | null>(null);
+  const stopBatchRef = useRef<boolean>(false);
 
   const loadTargets = useCallback(async () => {
     setIsLoading(true);
@@ -129,15 +146,104 @@ export const BroadcastStudioModule: React.FC = () => {
     setMessageTemplate(tpl.body);
   };
 
-  const handleOpenWaAndMarkSent = (rec: MarketplaceCustomerRecord) => {
-    const rendered = renderTemplate(messageTemplate, rec);
-    const url = `https://wa.me/${rec.kontak}?text=${encodeURIComponent(rendered)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setSentIds((prev) => {
-      const next = new Set(prev);
-      next.add(rec.id);
-      return next;
+  // Open single contact directly in Live Chats & Inbox (never personal WhatsApp!)
+  const handleOpenSingleInLiveChat = (rec: MarketplaceCustomerRecord, idx: number) => {
+    const queue = targets.map((t) => ({
+      waId: t.kontak,
+      name: t.nama,
+      draftMessage: renderTemplate(messageTemplate, t),
+    }));
+    onOpenInLiveChat?.({
+      waId: rec.kontak,
+      name: rec.nama,
+      draftMessage: renderTemplate(messageTemplate, rec),
+      queue,
+      queueIndex: idx,
     });
+  };
+
+  // Open entire batch queue inside Live Chats & Inbox
+  const handleOpenBatchQueueInLiveChat = () => {
+    if (targets.length === 0) return;
+    handleOpenSingleInLiveChat(targets[0], 0);
+  };
+
+  // Direct sequential batch send via WACommerce Live Chat API (with safe 2s delay)
+  const handleSendBatchDirectly = async () => {
+    if (targets.length === 0 || isSendingBatch) return;
+    setIsSendingBatch(true);
+    stopBatchRef.current = false;
+    setBatchStatusMsg({
+      tone: 'emerald',
+      text: `Memulai pengiriman batch ke Live Chat WACommerce (jeda aman 2 detik/pesan)...`,
+    });
+
+    let successCount = 0;
+    for (let i = 0; i < targets.length; i++) {
+      if (stopBatchRef.current) {
+        setBatchStatusMsg({
+          tone: 'amber',
+          text: `Pengiriman dihentikan manual. Berhasil terkirim: ${successCount} dari ${targets.length}.`,
+        });
+        break;
+      }
+
+      const rec = targets[i];
+      if (sentIds.has(rec.id)) continue;
+
+      try {
+        const res = await fetch('/api/wacommerce/send-message', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            waId: rec.kontak,
+            body: renderTemplate(messageTemplate, rec),
+          }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          if (data?.needsScope) {
+            setBatchStatusMsg({
+              tone: 'amber',
+              text:
+                data.error ||
+                'API Key WACommerce masih read-only (butuh izin messages:write). Sementara itu kamu bisa klik "Buka Antrean di Live Chat" untuk meluncur ke tiap kontak.',
+            });
+            break;
+          }
+          setBatchStatusMsg({
+            tone: 'rose',
+            text: `Gagal mengirim ke ${rec.nama}: ${data?.error || `HTTP ${res.status}`}`,
+          });
+          break;
+        }
+
+        successCount++;
+        setSentIds((prev) => {
+          const next = new Set(prev);
+          next.add(rec.id);
+          return next;
+        });
+        setBatchStatusMsg({
+          tone: 'emerald',
+          text: `Mengirim ke Live Chat WACommerce: ${successCount}/${targets.length} terkirim...`,
+        });
+
+        // Safe anti-banned spacing (2 seconds between messages)
+        if (i < targets.length - 1) {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } catch (err: unknown) {
+        setBatchStatusMsg({
+          tone: 'rose',
+          text: err instanceof Error ? err.message : 'Koneksi ke WACommerce terputus.',
+        });
+        break;
+      }
+    }
+
+    setIsSendingBatch(false);
   };
 
   const handleExportBroadcastCsv = () => {
@@ -187,12 +293,11 @@ export const BroadcastStudioModule: React.FC = () => {
           <ShieldCheck className="w-5 h-5 text-[#127a60] shrink-0 mt-0.5" />
           <div>
             <div className="text-xs font-bold text-emerald-950">
-              SOP Keamanan Broadcast WhatsApp (Anti-Banned)
+              Terhubung Langsung ke Live Chats &amp; WACommerce (Tanpa WA Pribadi)
             </div>
             <p className="text-2xs text-emerald-800 mt-0.5">
-              Rekomendasi aman: kirim bertahap <strong>50–100 pesan/hari per nomor CS</strong>{' '}
-              dengan jeda antar pesan. Dahulukan segmen <strong>Loyal (2024 &amp; 2025)</strong>{' '}
-              dan <strong>Top Spender</strong> agar tingkat respon tinggi &amp; risiko report minim.
+              Setelah Target Audience &amp; Template siap, kamu bisa <strong>Buka Antrean di Live Chat</strong>{' '}
+              atau <strong>Kirim Batch Langsung ke Live Chat WACommerce</strong> dengan jeda aman otomatis.
             </p>
           </div>
         </div>
@@ -203,7 +308,37 @@ export const BroadcastStudioModule: React.FC = () => {
         </div>
       </div>
 
-      {/* Main 2-Column Studio: Left = Target Matrix + Template | Right = Live WA Preview */}
+      {/* Batch Status Feedback Banner */}
+      {batchStatusMsg && (
+        <div
+          className={`rounded-2xl p-3.5 text-xs border flex items-center justify-between gap-3 ${
+            batchStatusMsg.tone === 'emerald'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : batchStatusMsg.tone === 'amber'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{batchStatusMsg.text}</span>
+          </div>
+          {isSendingBatch && (
+            <button
+              type="button"
+              onClick={() => {
+                stopBatchRef.current = true;
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-2xs font-semibold shrink-0"
+            >
+              <Square className="w-3 h-3" />
+              <span>Stop</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Main 2-Column Studio */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Step 1 + Step 2: Audience & Template */}
         <div className="lg:col-span-7 space-y-4">
@@ -387,36 +522,59 @@ export const BroadcastStudioModule: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Live WhatsApp Preview */}
+        {/* Right Column: Live WhatsApp Preview + Direct Live Chat Launch Actions */}
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-col">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-              Preview Pesan WhatsApp
+              Preview &amp; Eksekusi ke Live Chat
             </h3>
             <span className="text-3xs text-slate-400">
               Contoh: {previewRecord ? previewRecord.nama : 'Andi (Sample)'}
             </span>
           </div>
 
-          <div className="flex-1 rounded-2xl bg-[#EFEAE2] border border-slate-200/80 p-4 flex flex-col justify-between min-h-[260px]">
+          <div className="flex-1 rounded-2xl bg-[#EFEAE2] border border-slate-200/80 p-4 flex flex-col justify-between min-h-[280px]">
             <div className="bg-[#D9FDD3] text-slate-900 rounded-2xl rounded-tr-sm p-3.5 text-xs shadow-2xs whitespace-pre-wrap leading-relaxed self-end max-w-[92%] border border-emerald-200/60">
               {renderTemplate(messageTemplate, previewRecord)}
               <div className="text-right text-3xs text-emerald-700/70 mt-1.5">09:45 ✓✓</div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-black/5 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-3xs text-slate-600">
-                Siap di-export ke CSV lengkap dengan kolom pesan personal per nomor.
-              </div>
+            <div className="mt-4 pt-3 border-t border-black/5 space-y-2">
               <button
                 type="button"
-                onClick={handleExportBroadcastCsv}
-                disabled={targets.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
+                onClick={handleSendBatchDirectly}
+                disabled={targets.length === 0 || isSendingBatch}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV ({targets.length} Kontak)</span>
+                <Send className="w-3.5 h-3.5" />
+                <span>
+                  {isSendingBatch
+                    ? 'Sedang Mengirim ke Live Chat...'
+                    : `Kirim Batch ke Live Chat (${targets.length} Kontak)`}
+                </span>
               </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenBatchQueueInLiveChat}
+                  disabled={targets.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-[#127a60] border border-emerald-200 text-2xs font-semibold transition disabled:opacity-50"
+                >
+                  <ListChecks className="w-3.5 h-3.5" />
+                  <span>Antrean di Live Chat</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportBroadcastCsv}
+                  disabled={targets.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-semibold transition disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV ({targets.length})</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -442,9 +600,7 @@ export const BroadcastStudioModule: React.FC = () => {
           </select>
         </div>
 
-        {errorMsg && (
-          <div className="p-3 text-xs text-rose-700 bg-rose-50">{errorMsg}</div>
-        )}
+        {errorMsg && <div className="p-3 text-xs text-rose-700 bg-rose-50">{errorMsg}</div>}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -455,7 +611,7 @@ export const BroadcastStudioModule: React.FC = () => {
                 <th className="py-2.5 px-3">Varian Favorit</th>
                 <th className="py-2.5 px-3">Marketplace</th>
                 <th className="py-2.5 px-3">Provinsi</th>
-                <th className="py-2.5 px-4 text-right">Aksi Broadcast</th>
+                <th className="py-2.5 px-4 text-right">Aksi Live Chat</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -472,7 +628,7 @@ export const BroadcastStudioModule: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                targets.map((rec) => {
+                targets.map((rec, idx) => {
                   const isSent = sentIds.has(rec.id);
                   const badge = getSpendTierBadge(rec.totalBelanjaRp, rec.totalOrder);
                   return (
@@ -510,22 +666,22 @@ export const BroadcastStudioModule: React.FC = () => {
                       <td className="py-2.5 px-4 text-right">
                         <button
                           type="button"
-                          onClick={() => handleOpenWaAndMarkSent(rec)}
+                          onClick={() => handleOpenSingleInLiveChat(rec, idx)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-2xs font-semibold transition border ${
                             isSent
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : 'bg-[#127a60] hover:bg-[#0D5C48] text-white border-[#127a60]'
+                              : 'bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border-emerald-200/80'
                           }`}
                         >
                           {isSent ? (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Terkirim (Buka Lagi)</span>
+                              <span>Terkirim</span>
                             </>
                           ) : (
                             <>
                               <MessageCircle className="w-3.5 h-3.5" />
-                              <span>Kirim WA</span>
+                              <span>Buka di Live Chat</span>
                             </>
                           )}
                         </button>
