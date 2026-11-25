@@ -3,8 +3,8 @@
  */
 
 export type TeamDeaTab =
-  | 'omnichannel'
-  | 'customer-profiling'
+  | 'live-chats'
+  | 'broadcast-center'
   | 'master-database'
   | 'crm-cs'
   | 'customer-happiness';

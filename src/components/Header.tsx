@@ -1,67 +1,103 @@
 import React from 'react';
-import {
-  RefreshCw,
-  Sparkles,
-} from 'lucide-react';
+import { RefreshCw, Menu, PanelLeftOpen } from 'lucide-react';
+import { TeamDeaTab } from '../types';
 
 interface HeaderProps {
-  totalTeamOmzet?: number;
-  totalTeamPayout?: number;
+  activeTab: TeamDeaTab;
   crmSource: 'live' | 'snapshot';
   isSyncing: boolean;
   onSyncLive: () => void;
-  onExport?: () => void;
+  onOpenMobileMenu: () => void;
+  sidebarCollapsed: boolean;
+  onExpandSidebar: () => void;
 }
 
+const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
+  'live-chats': {
+    title: 'Live Chats & Inbox (WA)',
+    subtitle: 'Pantau percakapan WACommerce realtime & riwayat marketplace customer',
+  },
+  'broadcast-center': {
+    title: 'Broadcast Center',
+    subtitle: 'Segmentasi target 252K customer, template copywriting & batching WA aman',
+  },
+  'master-database': {
+    title: 'Master Database (252K)',
+    subtitle: 'Database customer unik 2024–2025 lintas Shopee, TikTok, Tokopedia & Lazada',
+  },
+  'crm-cs': {
+    title: 'WA Commerce (CRM CS)',
+    subtitle: 'Monitoring omzet, konversi, dan komisi tim CS Team Dea',
+  },
+  'customer-happiness': {
+    title: 'Customer Happiness (WA)',
+    subtitle: 'Analisis funnel leads, paid conversion, dan evaluasi loss sales',
+  },
+};
+
 export const Header: React.FC<HeaderProps> = ({
+  activeTab,
   crmSource,
   isSyncing,
   onSyncLive,
+  onOpenMobileMenu,
+  sidebarCollapsed,
+  onExpandSidebar,
 }) => {
-  return (
-    <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 backdrop-blur-md bg-white/95">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Brand identity */}
-        <div className="flex items-center gap-3">
-          <div
-            className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#127a60] to-[#0D5C48] text-white flex items-center justify-center font-bold text-sm shadow-2xs tracking-tight shrink-0"
-            aria-hidden="true"
-          >
-            TD
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h1 className="font-bold text-sm tracking-tight text-slate-900">
-                SCENTPLUS
-              </h1>
-              <span className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80 inline-flex items-center gap-1">
-                <Sparkles className="w-2.5 h-2.5 text-[#127a60]" aria-hidden="true" />
-                Team Dea
-              </span>
-              <span className="hidden sm:inline-block text-2xs text-slate-400">·</span>
-              <span className="hidden sm:inline-block text-2xs text-slate-500">
-                Customer Happiness &amp; CRM WA Commerce
-              </span>
-            </div>
-          </div>
-        </div>
+  const meta = TAB_TITLES[activeTab] || TAB_TITLES['live-chats'];
 
-        {/* Right: Global Actions */}
-        <div className="flex items-center flex-wrap gap-2">
-          {/* Sync WACOMMERCE Button */}
+  return (
+    <header className="h-14 bg-white/95 border-b border-slate-200/80 sticky top-0 z-20 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0">
+      {/* Left: Mobile drawer trigger / Desktop expand button + Active Module Title */}
+      <div className="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={onOpenMobileMenu}
+          aria-label="Buka menu navigasi"
+          className="md:hidden p-2 -ml-1 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+
+        {sidebarCollapsed && (
           <button
             type="button"
-            onClick={onSyncLive}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 text-xs font-semibold transition shadow-2xs disabled:opacity-60"
+            onClick={onExpandSidebar}
+            title="Buka sidebar"
+            className="hidden md:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#127a60] transition"
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-[#127a60] ${isSyncing ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>{isSyncing ? 'Menyinkronkan...' : crmSource === 'live' ? 'WACOMMERCE Live' : 'Sync Live API'}</span>
+            <PanelLeftOpen className="w-4 h-4" />
           </button>
+        )}
+
+        <div className="min-w-0">
+          <h1 className="font-bold text-sm text-slate-900 tracking-tight truncate">
+            {meta.title}
+          </h1>
+          <p className="hidden sm:block text-2xs text-slate-500 truncate">{meta.subtitle}</p>
         </div>
+      </div>
+
+      {/* Right: Global Sync Action */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onSyncLive}
+          disabled={isSyncing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 text-xs font-semibold transition shadow-2xs disabled:opacity-60"
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 text-[#127a60] ${isSyncing ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
+          <span className="hidden sm:inline">
+            {isSyncing
+              ? 'Menyinkronkan...'
+              : crmSource === 'live'
+              ? 'WACOMMERCE Live'
+              : 'Sync Live API'}
+          </span>
+        </button>
       </div>
     </header>
   );

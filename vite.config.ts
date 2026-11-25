@@ -140,6 +140,30 @@ export default defineConfig({
             res.end(JSON.stringify({ ok: false, error: message }));
           }
         });
+
+        server.middlewares.use('/api/wacommerce/chats', async (req, res) => {
+          try {
+            const { default: handler } = await import('./api/wacommerce/chats.js');
+            await handler(req, res);
+          } catch (err: unknown) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            const message = err instanceof Error ? err.message : 'Failed to fetch WACommerce chats';
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        });
+
+        server.middlewares.use('/api/wacommerce/chat-detail', async (req, res) => {
+          try {
+            const { default: handler } = await import('./api/wacommerce/chat-detail.js');
+            await handler(req, res);
+          } catch (err: unknown) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            const message = err instanceof Error ? err.message : 'Failed to fetch WACommerce chat detail';
+            res.end(JSON.stringify({ ok: false, error: message }));
+          }
+        });
       },
     },
   ],
