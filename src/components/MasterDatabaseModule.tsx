@@ -256,15 +256,14 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-slate-900 tracking-tight">
-                Master Database Customer (2024–2025)
+                Customer Profiling
               </h2>
               <span className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80">
                 NocoDB Live · Server-Side Pagination
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              252.315 customer unik lintas Shopee, TikTok, Tokopedia &amp; Lazada — ringan &amp; cepat
-              karena filter dieksekusi langsung di server.
+              348K+ customer unik lintas Shopee, TikTok, Tokopedia, Lazada &amp; WA Commerce — data profil, histori belanja &amp; preferensi produk.
             </p>
           </div>
         </div>

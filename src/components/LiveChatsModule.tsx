@@ -1607,7 +1607,7 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
                 <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
                   <div className="flex items-center gap-2 text-amber-900">
                     <Database className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span className="font-bold">Master DB (348K):</span>
+                    <span className="font-bold">Customer Profiling:</span>
                     <span>
                       <strong>{masterProfile['Sumber Marketplace'] || 'Marketplace'}</strong> ·{' '}
                       {masterProfile['Total Order'] || 1}x order ·{' '}

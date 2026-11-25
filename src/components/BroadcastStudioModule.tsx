@@ -759,7 +759,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               Broadcast Center Pro · WA Business Tri (Import Excel/CSV · Gambar · Jeda Aman · Jadwal Otomatis)
             </div>
             <p className="text-2xs text-emerald-800 mt-0.5">
-              Bisa kirim ke target <strong>Master DB 252K</strong> atau <strong>Import File Excel/CSV baru</strong>,
+              Bisa kirim ke target <strong>Customer Profiling</strong> atau <strong>Import File Excel/CSV baru</strong>,
               lampirkan gambar promo, atur jeda antar pesan, dan jadwalkan kirim besok / minggu depan.
             </p>
           </div>
@@ -838,7 +838,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                   }`}
                 >
                   <Database className="w-3 h-3" />
-                  <span>Master DB (348K)</span>
+                  <span>Customer Profiling</span>
                 </button>
                 <button
                   type="button"
@@ -1432,7 +1432,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             <Users className="w-4 h-4 text-[#127a60]" />
             <h3 className="text-xs font-bold text-slate-900">
               4. Antrean Target Siap Kirim ({targets.length} Kontak{' '}
-              {audienceSource === 'import-file' ? 'dari File Import' : 'Teratas Master DB'})
+              {audienceSource === 'import-file' ? 'dari File Import' : 'Customer Profiling'})
             </h3>
           </div>
           {audienceSource === 'master-db' && (
@@ -1468,7 +1468,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               {audienceSource === 'master-db' && isLoading ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    Memuat antrean target dari Master Database...
+                    Memuat antrean target dari Customer Profiling...
                   </td>
                 </tr>
               ) : targets.length === 0 ? (

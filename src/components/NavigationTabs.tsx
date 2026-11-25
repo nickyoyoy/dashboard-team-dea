@@ -24,9 +24,8 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
     },
     {
       id: 'master-database' as TeamDeaTab,
-      label: 'Master Database (252K)',
+      label: 'Customer Profiling',
       icon: Database,
-      badge: '2024–25',
       activeIconColor: 'text-[#127a60]',
     },
     {

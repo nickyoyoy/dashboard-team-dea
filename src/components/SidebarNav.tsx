@@ -3,8 +3,8 @@ import { TeamDeaTab } from '../types';
 import {
   MessageSquare,
   Send,
-  Database,
   Users,
+  UserCheck,
   HeartHandshake,
   PanelLeftClose,
   PanelLeftOpen,
@@ -62,11 +62,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     },
     {
       id: 'master-database',
-      label: 'Master Database',
-      shortLabel: 'Database',
-      icon: Database,
-      badge: '348K',
-      badgeTone: 'slate',
+      label: 'Customer Profiling',
+      shortLabel: 'Profiling',
+      icon: UserCheck,
       section: 'operasional',
     },
     {

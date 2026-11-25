@@ -22,8 +22,8 @@ const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
     subtitle: 'Segmentasi target 252K customer, template copywriting & batching WA aman',
   },
   'master-database': {
-    title: 'Master Database (252K)',
-    subtitle: 'Database customer unik 2024–2025 lintas Shopee, TikTok, Tokopedia & Lazada',
+    title: 'Customer Profiling',
+    subtitle: 'Database profil customer unik lintas Shopee, TikTok, Tokopedia, Lazada & WA Commerce',
   },
   'crm-cs': {
     title: 'WA Commerce (CRM CS)',
