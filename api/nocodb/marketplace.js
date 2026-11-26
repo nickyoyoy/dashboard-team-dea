@@ -504,7 +504,11 @@ function buildNocoWhere(params) {
 
   const marketplace = sanitizeWhereVal(params.get('marketplace'));
   if (marketplace && marketplace !== 'all') {
-    clauses.push(`(Sumber Marketplace,like,%${marketplace}%)`);
+    if (marketplace === '__MARKETPLACE_ONLY__') {
+      clauses.push(`(Sumber Marketplace,neq,WA Commerce)`);
+    } else {
+      clauses.push(`(Sumber Marketplace,like,%${marketplace}%)`);
+    }
   }
 
   const provinsi = sanitizeWhereVal(params.get('provinsi'));
