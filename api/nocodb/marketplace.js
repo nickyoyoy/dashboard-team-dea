@@ -50,6 +50,29 @@ function normalizePhone(raw) {
   return '';
 }
 
+const STANDARD_PROVINCES = [
+  'DKI JAKARTA', 'JAWA BARAT', 'BANTEN', 'JAWA TENGAH', 'DI YOGYAKARTA', 'JAWA TIMUR', 'BALI',
+  'SUMATERA UTARA', 'SUMATERA BARAT', 'SUMATERA SELATAN', 'KEPULAUAN RIAU', 'RIAU', 'JAMBI',
+  'BENGKULU', 'LAMPUNG', 'KEPULAUAN BANGKA BELITUNG', 'ACEH',
+  'KALIMANTAN BARAT', 'KALIMANTAN TENGAH', 'KALIMANTAN SELATAN', 'KALIMANTAN TIMUR', 'KALIMANTAN UTARA',
+  'SULAWESI UTARA', 'SULAWESI TENGAH', 'SULAWESI SELATAN', 'SULAWESI TENGGARA', 'SULAWESI BARAT', 'GORONTALO',
+  'NUSA TENGGARA BARAT', 'NUSA TENGGARA TIMUR', 'MALUKU UTARA', 'MALUKU',
+  'PAPUA BARAT DAYA', 'PAPUA BARAT', 'PAPUA SELATAN', 'PAPUA TENGAH', 'PAPUA PEGUNUNGAN', 'PAPUA',
+];
+
+function normalizeProvince(raw) {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  for (const std of STANDARD_PROVINCES) {
+    if (cleaned === std || cleaned.includes(std)) return std;
+  }
+  return cleaned.replace(/,/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
 function toWibDateStr(isoStr) {
   const t = Date.parse(isoStr || '');
   const ms = isNaN(t) ? Date.now() : t;
@@ -235,7 +258,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
     const nama =
       String(o.customer?.name || o.shipping?.fullName || '').trim() ||
       `Customer ${phone.slice(-4)}`;
-    const prov = String(o.shipping?.province || '').trim().toUpperCase().slice(0, 60);
+    const prov = normalizeProvince(o.shipping?.province);
     const totalRp = Math.max(0, Math.round(Number(o.summary?.totalPayment || 0)));
     const items = Array.isArray(o.items) ? o.items : [];
     const dateStr = toWibDateStr(o.payment?.paidAt || o.createdAt || nowIso);
