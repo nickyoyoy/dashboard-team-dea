@@ -298,7 +298,8 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
   // WA Business Labels state
   const [allLabels, setAllLabels] = useState<WahaLabel[]>([]);
   const [selectedLabelFilter, setSelectedLabelFilter] = useState<string>('');
-  const [labelFilterChatIds, setLabelFilterChatIds] = useState<Set<string> | null>(null);
+  const [labelFilterChats, setLabelFilterChats] = useState<WahaChatItem[] | null>(null);
+  const [isLoadingLabelChats, setIsLoadingLabelChats] = useState<boolean>(false);
   const [showLabelEditor, setShowLabelEditor] = useState<boolean>(false);
   const [isSavingLabels, setIsSavingLabels] = useState<boolean>(false);
 
@@ -493,22 +494,34 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
       .catch(() => null);
   }, [session.status]);
 
-  // Fetch chats belonging to selected WA Business label filter
+  // Fetch chats belonging to selected WA Business label filter (resolved full overviews)
   useEffect(() => {
     if (!selectedLabelFilter) {
-      setLabelFilterChatIds(null);
+      setLabelFilterChats(null);
+      setIsLoadingLabelChats(false);
       return;
     }
+    let cancelled = false;
+    setIsLoadingLabelChats(true);
     fetch(`/api/waha/labels?labelId=${encodeURIComponent(selectedLabelFilter)}`)
       .then((r) => r.json())
       .then((json) => {
-        if (json.ok && Array.isArray(json.chatIds)) {
-          setLabelFilterChatIds(new Set(json.chatIds));
+        if (cancelled) return;
+        if (json.ok && Array.isArray(json.chats)) {
+          setLabelFilterChats(json.chats);
         } else {
-          setLabelFilterChatIds(new Set());
+          setLabelFilterChats([]);
         }
       })
-      .catch(() => setLabelFilterChatIds(new Set()));
+      .catch(() => {
+        if (!cancelled) setLabelFilterChats([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLabelChats(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedLabelFilter]);
 
   const handleToggleNotif = async () => {
@@ -1088,9 +1101,15 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
     };
   }, [unreadOrPendingCount]);
 
-  const visibleChats = chats.filter((c) => {
-    if (selectedLabelFilter && labelFilterChatIds) {
-      if (!labelFilterChatIds.has(c.chatId)) return false;
+  const sourceChats = selectedLabelFilter ? (labelFilterChats || []) : chats;
+  const visibleChats = sourceChats.filter((c) => {
+    if (selectedLabelFilter && debouncedQ) {
+      const q = debouncedQ.toLowerCase();
+      const match =
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.waId || '').toLowerCase().includes(q) ||
+        (c.lastMessage || '').toLowerCase().includes(q);
+      if (!match) return false;
     }
     if (chatFilter === 'PERSONAL') return !c.isGroup;
     if (chatFilter === 'GROUP') return c.isGroup;
@@ -1347,7 +1366,7 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
               </div>
             )}
 
-            {isLoadingList && chats.length === 0 ? (
+            {(isLoadingList && chats.length === 0) || (selectedLabelFilter && isLoadingLabelChats) ? (
               <div className="p-4 space-y-3">
                 {Array.from({ length: 7 }).map((_, i) => (
                   <div key={i} className="flex items-center gap-3 animate-pulse">

@@ -84,23 +84,98 @@ export default async function handler(req, res) {
     const labelId = (urlObj.searchParams.get('labelId') || '').trim();
     const chatId = (urlObj.searchParams.get('chatId') || '').trim();
 
-    // GET chats for a specific label
+    // GET chats for a specific label (resolves @lid -> @c.us & returns full chat overviews)
     if (labelId) {
       const r = await fetch(
         `${baseUrl}/api/default/labels/${encodeURIComponent(labelId)}/chats`,
         { headers }
       );
       const raw = r.ok ? await r.json() : [];
-      const chats = Array.isArray(raw) ? raw : [];
-      const chatIds = chats
-        .map((c) => String(c.id || ''))
-        .filter(Boolean)
-        .map((id) => id.replace('@s.whatsapp.net', '@c.us'));
+      const rawChats = Array.isArray(raw) ? raw : [];
+      const rawIds = Array.from(
+        new Set(rawChats.map((c) => String(c?.id || '')).filter(Boolean))
+      ).slice(0, 150);
+
+      const overviewItems = [];
+      const CHUNK = 30;
+      for (let i = 0; i < rawIds.length; i += CHUNK) {
+        const chunk = rawIds.slice(i, i + CHUNK);
+        const qs = chunk.map((id) => `ids=${encodeURIComponent(id)}`).join('&');
+        try {
+          const ovRes = await fetch(`${baseUrl}/api/default/chats/overview?${qs}`, {
+            headers,
+          });
+          if (ovRes.ok) {
+            const ovJson = await ovRes.json();
+            if (Array.isArray(ovJson)) overviewItems.push(...ovJson);
+          }
+        } catch {
+          // continue other chunks
+        }
+      }
+
+      const seen = new Set();
+      const resolvedChats = [];
+      for (const c of overviewItems) {
+        if (!c || !c.id) continue;
+        const chatId = String(c.id).replace('@s.whatsapp.net', '@c.us');
+        if (chatId.includes('status@broadcast') || seen.has(chatId)) continue;
+        seen.add(chatId);
+
+        const waId = chatId.split('@')[0].replace(/[^0-9]/g, '');
+        const lastMsgObj = c.lastMessage || null;
+        const dataMsg = lastMsgObj?._data?.message || {};
+        const isPoll = Boolean(
+          dataMsg.pollCreationMessage ||
+            dataMsg.pollCreationMessageV2 ||
+            dataMsg.pollCreationMessageV3
+        );
+        const lastBody =
+          lastMsgObj?.body ||
+          dataMsg.conversation ||
+          dataMsg.extendedTextMessage?.text ||
+          dataMsg.imageMessage?.caption ||
+          dataMsg.videoMessage?.caption ||
+          (isPoll
+            ? `Polling: ${dataMsg.pollCreationMessage?.name || dataMsg.pollCreationMessageV2?.name || dataMsg.pollCreationMessageV3?.name || ''}`
+            : '') ||
+          (lastMsgObj?.hasMedia ? '(Media / Lampiran)' : '');
+        const rawTs =
+          lastMsgObj?.timestamp ||
+          c._chat?.conversationTimestamp ||
+          c.conversationTimestamp ||
+          c.timestamp ||
+          0;
+        const updatedAt = rawTs > 1e12 ? rawTs : rawTs * 1000;
+        const rawUnread =
+          Number(c.unreadCount ?? c._chat?.unreadCount ?? 0) ||
+          (c._chat?.markedAsUnread ? 1 : 0);
+        const lastFromMe = Boolean(lastMsgObj?.fromMe);
+        const needsReply = Boolean(lastMsgObj && lastMsgObj.fromMe === false);
+
+        resolvedChats.push({
+          chatId,
+          waId,
+          isGroup: chatId.endsWith('@g.us'),
+          name: c.name || c.pushName || waId || chatId,
+          lastMessage: String(lastBody || '').trim(),
+          updatedAt,
+          unreadCount: rawUnread,
+          lastFromMe,
+          needsReply,
+          picture: c.picture || null,
+        });
+      }
+
+      resolvedChats.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const chatIds = resolvedChats.map((c) => c.chatId);
 
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
-      return res.end(JSON.stringify({ ok: true, labelId, chatIds }));
+      return res.end(
+        JSON.stringify({ ok: true, labelId, chatIds, chats: resolvedChats })
+      );
     }
 
     // GET labels attached to a specific chat
