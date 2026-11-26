@@ -509,7 +509,11 @@ function buildNocoWhere(params) {
 
   const provinsi = sanitizeWhereVal(params.get('provinsi'));
   if (provinsi && provinsi !== 'all') {
-    clauses.push(`(Provinsi,eq,${provinsi})`);
+    if (provinsi === '__EMPTY__') {
+      clauses.push(`(Provinsi,isblank)`);
+    } else {
+      clauses.push(`(Provinsi,eq,${provinsi})`);
+    }
   }
 
   const varian = sanitizeWhereVal(params.get('varian'));

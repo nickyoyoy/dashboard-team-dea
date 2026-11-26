@@ -626,6 +626,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
           >
             <option value="all">Provinsi: Semua (33 Provinsi)</option>
+            <option value="__EMPTY__">Tanpa Provinsi / Belum Terisi</option>
             {INDONESIA_PROVINCES.map((p) => (
               <option key={p} value={p}>
                 {p}
