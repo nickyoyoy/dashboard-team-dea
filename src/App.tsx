@@ -85,8 +85,6 @@ export const App: React.FC = () => {
           isSyncing={isCrmSyncing}
           onSyncLive={() => loadCrmData(true)}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          sidebarCollapsed={sidebarCollapsed}
-          onExpandSidebar={() => setSidebarCollapsed(false)}
         />
 
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-4">

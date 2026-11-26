@@ -1,5 +1,5 @@
 import React from 'react';
-import { RefreshCw, Menu, PanelLeftOpen } from 'lucide-react';
+import { RefreshCw, Menu } from 'lucide-react';
 import { TeamDeaTab } from '../types';
 
 interface HeaderProps {
@@ -8,8 +8,6 @@ interface HeaderProps {
   isSyncing: boolean;
   onSyncLive: () => void;
   onOpenMobileMenu: () => void;
-  sidebarCollapsed: boolean;
-  onExpandSidebar: () => void;
 }
 
 const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
@@ -41,8 +39,6 @@ export const Header: React.FC<HeaderProps> = ({
   isSyncing,
   onSyncLive,
   onOpenMobileMenu,
-  sidebarCollapsed,
-  onExpandSidebar,
 }) => {
   const meta = TAB_TITLES[activeTab] || TAB_TITLES['live-chats'];
 
@@ -59,16 +55,6 @@ export const Header: React.FC<HeaderProps> = ({
           <Menu className="w-5 h-5" />
         </button>
 
-        {sidebarCollapsed && (
-          <button
-            type="button"
-            onClick={onExpandSidebar}
-            title="Buka sidebar"
-            className="hidden md:inline-flex p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#127a60] transition"
-          >
-            <PanelLeftOpen className="w-4 h-4" />
-          </button>
-        )}
 
         <div className="min-w-0">
           <h1 className="font-bold text-sm text-slate-900 tracking-tight truncate">
