@@ -591,6 +591,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             <option value="high">High Spender (Rp 3 – 5 Juta)</option>
             <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
             <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
+            <option value="new_buyer">New Buyer (1 Order)</option>
             <option value="regular">Regular (&lt; Rp 1 Juta)</option>
           </select>
 

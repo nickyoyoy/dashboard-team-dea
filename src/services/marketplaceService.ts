@@ -24,7 +24,7 @@ export type TahunFilter =
   | '2023_only'
   | '2022'
   | '2022_only';
-export type TierFilter = 'all' | 'top' | 'high' | 'mid' | 'repeat' | 'regular';
+export type TierFilter = 'all' | 'top' | 'high' | 'mid' | 'repeat' | 'new_buyer' | 'regular';
 export type SortOption =
   | '-Total Belanja Rp'
   | '-Total Order'

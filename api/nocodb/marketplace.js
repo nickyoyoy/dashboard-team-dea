@@ -471,6 +471,8 @@ function buildNocoWhere(params) {
       clauses.push(`(Total Belanja Rp,lt,3000000)`);
     } else if (tier === 'repeat') {
       clauses.push(`(Total Order,ge,2)`);
+    } else if (tier === 'new_buyer') {
+      clauses.push(`(Total Order,eq,1)`);
     } else if (tier === 'regular') {
       clauses.push(`(Total Belanja Rp,gt,0)`);
       clauses.push(`(Total Belanja Rp,lt,1000000)`);
