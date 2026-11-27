@@ -131,11 +131,33 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
   let sentCount = startIdx;
   let failedCount = Number(job.FailedCount) || 0;
   let lastError = '';
+  let wasStopped = false;
 
   const maxPerRun = 15;
   const endIdx = Math.min(targets.length, startIdx + maxPerRun);
 
   for (let i = startIdx; i < endIdx; i++) {
+    // Re-check if admin stopped or deleted this schedule mid-run
+    if (i > startIdx) {
+      try {
+        const chkRes = await fetch(
+          `${recordsUrl}?limit=1&where=${encodeURIComponent(`(Id,eq,${job.Id})`)}&fields=Id,Status`,
+          { headers: nocoHeaders }
+        );
+        if (chkRes.ok) {
+          const chkJson = await chkRes.json();
+          const cur = (chkJson.list || [])[0];
+          if (!cur || cur.Status === 'STOPPED') {
+            wasStopped = true;
+            lastError = 'Dihentikan manual oleh admin';
+            break;
+          }
+        }
+      } catch {
+        // Non-fatal check
+      }
+    }
+
     const t = targets[i];
     const waId = normalizeWa(t.kontak);
     if (!waId) {
@@ -194,7 +216,9 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
   }
 
   const isFinished = endIdx >= targets.length;
-  const nextStatus = isFinished
+  const nextStatus = wasStopped
+    ? 'STOPPED'
+    : isFinished
     ? sentCount > 0 || targets.length === 0
       ? 'DONE'
       : 'FAILED'
@@ -365,6 +389,34 @@ export default async function handler(req, res) {
       const created = await createRes.json();
       res.statusCode = 200;
       return res.end(JSON.stringify({ ok: true, schedule: created }));
+    }
+
+    if (req.method === 'PATCH') {
+      const id = Number(urlObj.searchParams.get('id') || 0);
+      if (!id) {
+        res.statusCode = 400;
+        return res.end(JSON.stringify({ ok: false, error: 'Missing schedule id' }));
+      }
+      const action = (urlObj.searchParams.get('action') || 'stop').toLowerCase();
+      const nextStatus = action === 'stop' ? 'STOPPED' : 'SCHEDULED';
+      const patchRes = await fetch(recordsUrl, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          Id: id,
+          Status: nextStatus,
+          LastError: nextStatus === 'STOPPED' ? 'Dihentikan manual oleh admin' : '',
+        }),
+      });
+      if (!patchRes.ok) {
+        const txt = await patchRes.text();
+        res.statusCode = patchRes.status;
+        return res.end(
+          JSON.stringify({ ok: false, error: `Gagal menghentikan jadwal: ${txt.slice(0, 120)}` })
+        );
+      }
+      res.statusCode = 200;
+      return res.end(JSON.stringify({ ok: true, id, status: nextStatus }));
     }
 
     if (req.method === 'DELETE') {

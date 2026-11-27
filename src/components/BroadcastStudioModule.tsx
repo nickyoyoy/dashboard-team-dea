@@ -214,6 +214,9 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     text: string;
   } | null>(null);
   const stopBatchRef = useRef<boolean>(false);
+  const batchAbortRef = useRef<AbortController | null>(null);
+  const delayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const delayResolveRef = useRef<(() => void) | null>(null);
 
   // Schedule Broadcast state
   const [showScheduleForm, setShowScheduleForm] = useState<boolean>(false);
@@ -223,6 +226,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [schedules, setSchedules] = useState<BroadcastScheduleRow[]>([]);
   const [isLoadingSchedules, setIsLoadingSchedules] = useState<boolean>(false);
   const [runningScheduleId, setRunningScheduleId] = useState<number | null>(null);
+  const [stoppingScheduleId, setStoppingScheduleId] = useState<number | null>(null);
 
   // Active target list depends on selected source
   const targets = audienceSource === 'import-file' ? importedTargets : dbTargets;
@@ -501,6 +505,23 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     handleOpenSingleInLiveChat(targets[0], 0);
   };
 
+  // --- Instant Stop Handler for Direct Batch Broadcast ---
+  const handleStopBatch = () => {
+    stopBatchRef.current = true;
+    if (batchAbortRef.current) {
+      batchAbortRef.current.abort();
+      batchAbortRef.current = null;
+    }
+    if (delayTimerRef.current) {
+      clearTimeout(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    if (delayResolveRef.current) {
+      delayResolveRef.current();
+      delayResolveRef.current = null;
+    }
+  };
+
   // --- #7 + #8 Direct Sequential Batch Send (Supports Image + Custom/Random Delay) ---
   const handleSendBatchDirectly = async () => {
     if (targets.length === 0 || isSendingBatch) return;
@@ -518,7 +539,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       if (stopBatchRef.current) {
         setBatchStatusMsg({
           tone: 'amber',
-          text: `Pengiriman dihentikan manual. Berhasil terkirim: ${successCount} dari ${targets.length}.`,
+          text: `Broadcast dihentikan seketika! Terkirim: ${successCount} dari ${targets.length} kontak. Sisa antrean dibatalkan.`,
         });
         break;
       }
@@ -545,11 +566,15 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           };
 
       try {
+        const controller = new AbortController();
+        batchAbortRef.current = controller;
         const res = await fetch('/api/waha/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reqBody),
+          signal: controller.signal,
         });
+        batchAbortRef.current = null;
         const data = await res.json();
 
         if (!res.ok || !data.ok) {
@@ -576,7 +601,21 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             tone: 'emerald',
             text: `Terkirim ${successCount}/${targets.length} (barusan: ${rec.nama}). Menunggu jeda ${waitSec} detik sebelum target berikutnya...`,
           });
-          await new Promise((r) => setTimeout(r, waitSec * 1000));
+          await new Promise<void>((resolve) => {
+            delayResolveRef.current = resolve;
+            delayTimerRef.current = setTimeout(() => {
+              delayTimerRef.current = null;
+              delayResolveRef.current = null;
+              resolve();
+            }, waitSec * 1000);
+          });
+          if (stopBatchRef.current) {
+            setBatchStatusMsg({
+              tone: 'amber',
+              text: `Broadcast dihentikan seketika! Terkirim: ${successCount} dari ${targets.length} kontak. Sisa antrean dibatalkan.`,
+            });
+            break;
+          }
         } else {
           setBatchStatusMsg({
             tone: 'emerald',
@@ -584,6 +623,13 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           });
         }
       } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setBatchStatusMsg({
+            tone: 'amber',
+            text: `Broadcast dihentikan seketika! Terkirim: ${successCount} dari ${targets.length} kontak. Sisa antrean dibatalkan.`,
+          });
+          break;
+        }
         setBatchStatusMsg({
           tone: 'rose',
           text: err instanceof Error ? err.message : 'Koneksi ke server WA Tri terputus.',
@@ -592,6 +638,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       }
     }
 
+    batchAbortRef.current = null;
     setIsSendingBatch(false);
   };
 
@@ -678,6 +725,40 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       loadSchedules(false);
     } finally {
       setRunningScheduleId(null);
+    }
+  };
+
+  const handleStopSchedule = async (id: number) => {
+    if (stoppingScheduleId !== null) return;
+    setStoppingScheduleId(id);
+    try {
+      const res = await fetch(`/api/broadcast/schedules?id=${id}&action=stop`, {
+        method: 'PATCH',
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSchedules((prev) =>
+          prev.map((s) =>
+            s.Id === id ? { ...s, Status: 'STOPPED', LastError: 'Dihentikan manual oleh admin' } : s
+          )
+        );
+        setBatchStatusMsg({
+          tone: 'amber',
+          text: `Jadwal broadcast #${id} berhasil dihentikan! Sisa antrean tidak akan dikirim.`,
+        });
+      } else {
+        setBatchStatusMsg({
+          tone: 'rose',
+          text: json.error || 'Gagal menghentikan jadwal broadcast.',
+        });
+      }
+    } catch {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: 'Gagal terhubung ke server untuk menghentikan jadwal.',
+      });
+    } finally {
+      setStoppingScheduleId(null);
     }
   };
 
@@ -790,13 +871,11 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             {isSendingBatch && (
               <button
                 type="button"
-                onClick={() => {
-                  stopBatchRef.current = true;
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-2xs font-semibold"
+                onClick={handleStopBatch}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-2xs font-bold shadow-2xs transition"
               >
-                <Square className="w-3 h-3" />
-                <span>Stop</span>
+                <Square className="w-3 h-3 fill-current" />
+                <span>Stop Broadcast</span>
               </button>
             )}
             {!isSendingBatch && (
@@ -1251,17 +1330,26 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
 
               {/* Primary Action Buttons */}
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleSendBatchDirectly}
-                  disabled={targets.length === 0 || isSendingBatch}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>
-                    {isSendingBatch ? 'Mengirim...' : `Kirim Sekarang (${targets.length})`}
-                  </span>
-                </button>
+                {isSendingBatch ? (
+                  <button
+                    type="button"
+                    onClick={handleStopBatch}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-2xs animate-pulse"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop Broadcast</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSendBatchDirectly}
+                    disabled={targets.length === 0}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{`Kirim Sekarang (${targets.length})`}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1381,6 +1469,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : sch.Status === 'RUNNING'
                             ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : sch.Status === 'STOPPED'
+                            ? 'bg-slate-100 text-slate-700 border-slate-300'
                             : sch.Status === 'FAILED'
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
                             : 'bg-amber-50 text-amber-800 border-amber-200'
@@ -1390,6 +1480,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                           ? 'Selesai'
                           : sch.Status === 'RUNNING'
                           ? 'Sedang Kirim'
+                          : sch.Status === 'STOPPED'
+                          ? 'Dihentikan'
                           : sch.Status === 'FAILED'
                           ? 'Gagal'
                           : 'Terjadwal'}
@@ -1397,6 +1489,20 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     </td>
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        {(sch.Status === 'SCHEDULED' || sch.Status === 'RUNNING') && (
+                          <button
+                            type="button"
+                            disabled={stoppingScheduleId === sch.Id}
+                            onClick={() => handleStopSchedule(sch.Id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white border border-rose-600 text-3xs font-semibold transition disabled:opacity-50"
+                            title="Hentikan broadcast terjadwal ini"
+                          >
+                            <Square className="w-2.5 h-2.5 fill-current" />
+                            <span>
+                              {stoppingScheduleId === sch.Id ? 'Stopping...' : 'Stop'}
+                            </span>
+                          </button>
+                        )}
                         {(sch.Status === 'SCHEDULED' || sch.Status === 'FAILED') && (
                           <button
                             type="button"
