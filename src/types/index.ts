@@ -6,6 +6,7 @@ export type TeamDeaTab =
   | 'live-chats'
   | 'broadcast-center'
   | 'master-database'
+  | 'cdp-intelligence'
   | 'crm-cs'
   | 'customer-happiness';
 

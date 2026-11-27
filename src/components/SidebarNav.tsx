@@ -9,6 +9,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
+  Fingerprint,
   X,
 } from 'lucide-react';
 
@@ -66,6 +67,15 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       shortLabel: 'Profiling',
       icon: UserCheck,
       section: 'operasional',
+    },
+    {
+      id: 'cdp-intelligence',
+      label: 'CDP Intelligence',
+      shortLabel: 'CDP',
+      icon: Fingerprint,
+      badge: 'OneID',
+      badgeTone: 'emerald',
+      section: 'analitik',
     },
     {
       id: 'crm-cs',

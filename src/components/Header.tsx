@@ -21,7 +21,11 @@ const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
   },
   'master-database': {
     title: 'Customer Profiling',
-    subtitle: 'Database profil customer unik lintas Shopee, TikTok, Tokopedia, Lazada & WA Commerce',
+    subtitle: 'Pencarian cepat, filter segmen & profil 360° customer harian untuk Tim CS',
+  },
+  'cdp-intelligence': {
+    title: 'CDP Intelligence (OneID Engine)',
+    subtitle: 'Arsitektur data pelanggan, distribusi spender (%), B2B Reseller & Refill Radar',
   },
   'crm-cs': {
     title: 'WA Commerce (CRM CS)',

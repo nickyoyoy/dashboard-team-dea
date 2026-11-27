@@ -3,12 +3,7 @@ import {
   Database,
   Search,
   RefreshCw,
-  Award,
-  Flame,
-  Users,
-  Calendar,
   MapPin,
-  Sparkles,
   ShoppingBag,
   Copy,
   Check,
@@ -16,14 +11,15 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  SlidersHorizontal,
   RotateCcw,
   AlertCircle,
   CloudDownload,
   CheckCircle2,
   X,
   Fingerprint,
-  Layers,
-  CalendarClock,
+  ArrowUpRight,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -49,15 +45,22 @@ import {
   triggerCdpSync,
 } from '../services/cdpService';
 import { Customer360Drawer } from './Customer360Drawer';
+import type { ProfilingFilterPreset } from './CdpIntelligenceModule';
 import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatNumber, formatDateWIB } from '../utils/formatters';
 
 interface MasterDatabaseModuleProps {
   onOpenInLiveChat?: (intent: LiveChatIntent) => void;
+  initialPreset?: ProfilingFilterPreset | null;
+  onClearPreset?: () => void;
+  onOpenCdpIntelligence?: () => void;
 }
 
 export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   onOpenInLiveChat,
+  initialPreset,
+  onClearPreset,
+  onOpenCdpIntelligence,
 }) => {
   // Server-side query state
   const [searchInput, setSearchInput] = useState('');
@@ -85,6 +88,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
 
   // WA Commerce PAID Auto-Sync state
   const [syncStatus, setSyncStatus] = useState<WacommerceSyncStatus | null>(null);
@@ -94,10 +98,26 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     text: string;
   } | null>(null);
 
-  // CDP Sprint 1 Foundation & Customer 360° Drawer state
+  // CDP Overview (for live B2B Reseller count) & Customer 360° Drawer state
   const [cdpOverview, setCdpOverview] = useState<CdpOverviewResponse | null>(null);
-  const [showRefillRadar, setShowRefillRadar] = useState<boolean>(false);
   const [selected360, setSelected360] = useState<{ phone: string; name: string } | null>(null);
+
+  // Apply filter preset when navigated from CDP Intelligence
+  useEffect(() => {
+    if (!initialPreset) return;
+    setTahun('all');
+    setTier(initialPreset.tier ?? 'all');
+    setBuyerType(initialPreset.buyerType ?? 'all');
+    setLifecycle(initialPreset.lifecycle ?? 'all');
+    setMarketplace('all');
+    setProvinsi('all');
+    setVarian('all');
+    setCustomVarian('');
+    setSearchInput('');
+    setDebouncedQuery('');
+    setPage(0);
+    onClearPreset?.();
+  }, [initialPreset, onClearPreset]);
 
   const liveTotalCustomers =
     syncStatus?.liveTotals?.totalCustomers || MASTER_DB_STATS.totalUniqueCustomers;
@@ -355,33 +375,31 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Header Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[#127a60] flex items-center justify-center shrink-0">
-            <Database className="w-5 h-5" />
+      {/* Compact Operational Header */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[#127a60] flex items-center justify-center shrink-0">
+            <Database className="w-4.5 h-4.5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-bold text-slate-900 tracking-tight">
                 Customer Profiling
               </h2>
               <span
-                className="text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80"
+                className="inline-flex items-center gap-1.5 text-3xs px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80"
                 title={
                   syncStatus?.lastSyncAt
                     ? `Auto-Sync WA Commerce (PAID only) aktif tiap 15 menit · Terakhir cek: ${new Date(syncStatus.lastSyncAt).toLocaleString('id-ID')} · ${formatNumber(syncStatus.syncedOrderCount)} order PAID tersinkron`
                     : 'Auto-Sync WA Commerce (PAID only) aktif tiap 15 menit'
                 }
               >
-                Auto-Sync WA Commerce (PAID) · Tiap 15 Menit
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span>Auto-Sync PAID · 15m</span>
               </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {formatNumber(liveTotalCustomers)} customer unik (100% PAID) lintas Shopee, TikTok, Tokopedia, Lazada &amp; WA Commerce.
               {syncStatus?.lastSyncAt && (
-                <span className="text-slate-400">
-                  {' '}· Sync WA terakhir:{' '}
+                <span className="text-3xs text-slate-400 font-mono hidden sm:inline">
+                  Sync{' '}
                   {new Date(syncStatus.lastSyncAt).toLocaleTimeString('id-ID', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -389,20 +407,36 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                   WIB
                 </span>
               )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              {formatNumber(liveTotalCustomers)} customer unik (100% PAID) lintas marketplace &amp; WA Commerce · Klik nama untuk Profil 360°.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {onOpenCdpIntelligence && (
+            <button
+              type="button"
+              onClick={onOpenCdpIntelligence}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition"
+              title="Buka halaman CDP Intelligence (Porsi Spender %, Refill Radar & Engine OneID)"
+            >
+              <Fingerprint className="w-3.5 h-3.5 text-[#127a60]" />
+              <span className="hidden md:inline">CDP Intelligence</span>
+              <ArrowUpRight className="w-3 h-3 text-slate-400" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleSyncWacommerce}
             disabled={isSyncingWa}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#127a60] border border-emerald-200 text-xs font-semibold transition disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#127a60] border border-emerald-200 text-xs font-semibold transition disabled:opacity-60"
             title="Tarik order WA Commerce berstatus PAID terbaru dari API ke NocoDB sekarang (otomatis anti-duplikat)"
           >
             <CloudDownload className={`w-3.5 h-3.5 ${isSyncingWa ? 'animate-bounce' : ''}`} />
-            <span>{isSyncingWa ? 'Menyinkronkan...' : 'Sync WA Commerce'}</span>
+            <span>{isSyncingWa ? 'Sync...' : 'Sync WA'}</span>
           </button>
 
           <button
@@ -415,10 +449,10 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             <Download className="w-3.5 h-3.5" />
             <span>
               {isExporting
-                ? 'Menyiapkan CSV...'
+                ? 'Menyiapkan...'
                 : selectedIds.size > 0
-                ? `Export ${selectedIds.size} Terpilih`
-                : 'Export Batch WA (Max 200)'}
+                ? `Export (${selectedIds.size})`
+                : 'Export CSV'}
             </span>
           </button>
 
@@ -426,10 +460,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             type="button"
             onClick={loadData}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition disabled:opacity-60"
+            className="inline-flex items-center justify-center p-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition disabled:opacity-60"
+            title={syncedAt ? `Refresh data (Terakhir: ${syncedAt})` : 'Refresh data'}
+            aria-label="Refresh data"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#127a60] ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{syncedAt ? `Refresh ${syncedAt}` : 'Refresh'}</span>
           </button>
         </div>
       </div>
@@ -461,524 +496,343 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
         </div>
       )}
 
-      {/* Enterprise CDP Sprint 1 Foundation Bar */}
-      {cdpOverview && (
-        <div className="bg-gradient-to-r from-emerald-50/90 via-white to-amber-50/60 rounded-2xl border border-emerald-200/80 p-3.5 shadow-2xs space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#127a60] text-white text-3xs font-bold tracking-wide">
-                <Fingerprint className="w-3 h-3" />
-                <span>CDP SPRINT 2 · LIVE</span>
-              </span>
-              <span className="text-xs font-bold text-slate-900">
-                OneID, B2B/B2C Segmentation &amp; Spender Share (%)
-              </span>
-              <span className="text-3xs text-slate-500">
-                (Klik nama customer atau <strong>360°</strong> untuk profil lengkap)
-              </span>
-            </div>
-
-            {cdpOverview.counts.refillRadarCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowRefillRadar((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-2xs font-semibold border transition ${
-                  showRefillRadar
-                    ? 'bg-amber-600 text-white border-amber-600'
-                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+      {/* Sub-Tab Segmen + Search & Collapsible Filter Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        {/* Row 1: Segment Sub-Tabs */}
+        <div className="px-3 pt-2.5 border-b border-slate-100 flex items-center gap-1 overflow-x-auto">
+          {[
+            {
+              id: 'all',
+              label: 'Semua Customer',
+              count: liveTotalCustomers,
+              active:
+                tahun === 'all' &&
+                tier === 'all' &&
+                buyerType === 'all' &&
+                lifecycle === 'all',
+              onClick: () => {
+                setTahun('all');
+                setTier('all');
+                setBuyerType('all');
+                setLifecycle('all');
+                setPage(0);
+              },
+            },
+            {
+              id: 'reseller',
+              label: 'B2B Reseller',
+              count: cdpOverview?.buyerTypeBreakdown?.reseller.count ?? 22,
+              active: buyerType === 'reseller',
+              onClick: () => {
+                setTahun('all');
+                setTier('all');
+                setLifecycle('all');
+                setBuyerType('reseller');
+                setPage(0);
+              },
+            },
+            {
+              id: 'top',
+              label: 'Top Spender',
+              count: cdpOverview?.spenderBreakdown?.top.count ?? MASTER_DB_STATS.topSpenders,
+              active: tier === 'top' && buyerType === 'all',
+              onClick: () => {
+                setTahun('all');
+                setBuyerType('all');
+                setLifecycle('all');
+                setTier('top');
+                setPage(0);
+              },
+            },
+            {
+              id: 'loyal',
+              label: 'Loyal Lintas Tahun',
+              count: MASTER_DB_STATS.loyalMultiYear,
+              active: tahun === 'loyal' && tier === 'all' && buyerType === 'all',
+              onClick: () => {
+                setTier('all');
+                setBuyerType('all');
+                setLifecycle('all');
+                setTahun('loyal');
+                setPage(0);
+              },
+            },
+            {
+              id: '2026',
+              label: 'Aktif 2026 (WA)',
+              count: liveActive2026,
+              active: tahun === '2026' && tier === 'all' && buyerType === 'all',
+              onClick: () => {
+                setTier('all');
+                setBuyerType('all');
+                setLifecycle('all');
+                setTahun('2026');
+                setPage(0);
+              },
+            },
+            {
+              id: '2025',
+              label: 'Aktif 2025',
+              count: MASTER_DB_STATS.active2025,
+              active: tahun === '2025' && tier === 'all' && buyerType === 'all',
+              onClick: () => {
+                setTier('all');
+                setBuyerType('all');
+                setLifecycle('all');
+                setTahun('2025');
+                setPage(0);
+              },
+            },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={tab.onClick}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 whitespace-nowrap transition -mb-px ${
+                tab.active
+                  ? 'border-[#127a60] text-[#127a60]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`text-3xs font-mono px-1.5 py-0.5 rounded-full ${
+                  tab.active
+                    ? 'bg-emerald-50 text-[#127a60] font-bold'
+                    : 'bg-slate-100 text-slate-500'
                 }`}
               >
-                <CalendarClock className="w-3.5 h-3.5" />
-                <span>
-                  Refill Radar (±14 hr): {formatNumber(cdpOverview.counts.refillRadarCount)} order
-                </span>
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
-              <div className="text-3xs text-slate-500 font-medium">OneID Golden Records</div>
-              <div className="text-sm font-bold font-mono text-slate-900">
-                {formatNumber(cdpOverview.counts.goldenRecords)}
-              </div>
-            </div>
-            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
-              <div className="text-3xs text-slate-500 font-medium">Itemized Orders (CDP)</div>
-              <div className="text-sm font-bold font-mono text-[#127a60]">
-                {formatNumber(cdpOverview.counts.itemizedOrders)}
-              </div>
-            </div>
-            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
-              <div className="text-3xs text-slate-500 font-medium">SKU &amp; Scent Items</div>
-              <div className="text-sm font-bold font-mono text-sky-700 flex items-center gap-1">
-                <Layers className="w-3.5 h-3.5" />
-                <span>{formatNumber(cdpOverview.counts.skuOrderItems)}</span>
-              </div>
-            </div>
-            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
-              <div className="text-3xs text-slate-500 font-medium">Resolved Identities</div>
-              <div className="text-sm font-bold font-mono text-amber-700">
-                {formatNumber(cdpOverview.counts.resolvedIdentities)}
-              </div>
-            </div>
-          </div>
-
-          {/* Spender % Share & B2B Reseller vs B2C Retail Breakdown */}
-          {cdpOverview.spenderBreakdown && cdpOverview.buyerTypeBreakdown && (
-            <div className="pt-2 border-t border-emerald-200/60 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-3xs">
-                <span className="font-bold text-slate-700 uppercase tracking-wide">
-                  Distribusi Spender (%) &amp; Tipe Buyer (Klik untuk Filter):
-                </span>
-                <span className="text-slate-500">
-                  Reseller Baru (1x):{' '}
-                  <strong className="text-indigo-700">
-                    {formatNumber(cdpOverview.buyerTypeBreakdown.resellerNewBuyer)}
-                  </strong>{' '}
-                  · Reseller Top Spender:{' '}
-                  <strong className="text-amber-700">
-                    {formatNumber(cdpOverview.buyerTypeBreakdown.resellerTopSpender)}
-                  </strong>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
-                {[
-                  {
-                    label: 'Top (≥5 Jt)',
-                    count: cdpOverview.spenderBreakdown.top.count,
-                    pct: cdpOverview.spenderBreakdown.top.pct,
-                    active: tier === 'top',
-                    tone: 'amber',
-                    onClick: () => {
-                      setTier(tier === 'top' ? 'all' : 'top');
-                      setPage(0);
-                    },
-                  },
-                  {
-                    label: 'High (3–5 Jt)',
-                    count: cdpOverview.spenderBreakdown.high.count,
-                    pct: cdpOverview.spenderBreakdown.high.pct,
-                    active: tier === 'high',
-                    tone: 'violet',
-                    onClick: () => {
-                      setTier(tier === 'high' ? 'all' : 'high');
-                      setPage(0);
-                    },
-                  },
-                  {
-                    label: 'Mid (1–3 Jt)',
-                    count: cdpOverview.spenderBreakdown.mid.count,
-                    pct: cdpOverview.spenderBreakdown.mid.pct,
-                    active: tier === 'mid',
-                    tone: 'emerald',
-                    onClick: () => {
-                      setTier(tier === 'mid' ? 'all' : 'mid');
-                      setPage(0);
-                    },
-                  },
-                  {
-                    label: 'Regular (<1 Jt)',
-                    count: cdpOverview.spenderBreakdown.regular.count,
-                    pct: cdpOverview.spenderBreakdown.regular.pct,
-                    active: tier === 'regular',
-                    tone: 'slate',
-                    onClick: () => {
-                      setTier(tier === 'regular' ? 'all' : 'regular');
-                      setPage(0);
-                    },
-                  },
-                  {
-                    label: 'B2B Reseller (≥10/ord)',
-                    count: cdpOverview.buyerTypeBreakdown.reseller.count,
-                    pct: cdpOverview.buyerTypeBreakdown.reseller.pct,
-                    active: buyerType === 'reseller',
-                    tone: 'indigo',
-                    onClick: () => {
-                      setBuyerType(buyerType === 'reseller' ? 'all' : 'reseller');
-                      setPage(0);
-                    },
-                  },
-                  {
-                    label: 'B2C Retail',
-                    count: cdpOverview.buyerTypeBreakdown.retail.count,
-                    pct: cdpOverview.buyerTypeBreakdown.retail.pct,
-                    active: buyerType === 'retail',
-                    tone: 'teal',
-                    onClick: () => {
-                      setBuyerType(buyerType === 'retail' ? 'all' : 'retail');
-                      setPage(0);
-                    },
-                  },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={item.onClick}
-                    className={`text-left px-2.5 py-1.5 rounded-xl border transition ${
-                      item.active
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                        : 'bg-white/95 hover:bg-slate-50 text-slate-800 border-slate-200/80'
-                    }`}
-                  >
-                    <div
-                      className={`text-3xs font-medium truncate ${
-                        item.active ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {item.label}
-                    </div>
-                    <div className="flex items-baseline justify-between gap-1 mt-0.5">
-                      <span className="text-xs font-bold font-mono">
-                        {formatNumber(item.count)}
-                      </span>
-                      <span
-                        className={`text-3xs font-mono font-bold ${
-                          item.active ? 'text-emerald-300' : 'text-[#127a60]'
-                        }`}
-                      >
-                        {item.pct.toFixed(2)}%
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {showRefillRadar && cdpOverview.refillRadarSample.length > 0 && (
-            <div className="pt-2 border-t border-emerald-200/60 space-y-1.5">
-              <div className="text-3xs font-bold text-amber-900 uppercase tracking-wide">
-                Prioritas Prediksi Habis Parfum (±14 Hari dari Hari Ini · Klik untuk 360°):
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {cdpOverview.refillRadarSample.map((rf) => (
-                  <button
-                    key={rf.OrderId}
-                    type="button"
-                    onClick={() =>
-                      setSelected360({ phone: rf.CustomerPhone, name: rf.CustomerName })
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200/80 text-3xs text-slate-800 transition"
-                    title={`${rf.ItemsSummary} · Est. Refill: ${rf.PredictedRefillDate}`}
-                  >
-                    <span className="font-semibold">{rf.CustomerName}</span>
-                    <span className="font-mono text-amber-700">
-                      {formatDateWIB(rf.PredictedRefillDate)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+                {formatNumber(tab.count)}
+              </span>
+            </button>
+          ))}
         </div>
-      )}
 
-      {/* Quick-Filter KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            setTahun('all');
-            setTier('all');
-            setPage(0);
-          }}
-          className={`text-left p-3.5 rounded-2xl border transition ${
-            tahun === 'all' && tier === 'all'
-              ? 'bg-emerald-50/70 border-[#127a60] ring-1 ring-[#127a60]/20'
-              : 'bg-white border-slate-200/80 hover:border-slate-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Total Master Unik</span>
-            <Users className="w-4 h-4 text-[#127a60]" />
-          </div>
-          <div className="text-xl font-bold text-slate-900 mt-1 font-mono">
-            {formatNumber(liveTotalCustomers)}
-          </div>
-          <div className="text-3xs text-slate-500 mt-0.5">1 baris = 1 nomor WA valid</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setTier(tier === 'top' ? 'all' : 'top');
-            setPage(0);
-          }}
-          className={`text-left p-3.5 rounded-2xl border transition ${
-            tier === 'top'
-              ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400/30'
-              : 'bg-white border-slate-200/80 hover:border-amber-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Top Spender</span>
-            <Award className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-xl font-bold text-amber-700 mt-1 font-mono">
-            {formatNumber(MASTER_DB_STATS.topSpenders)}
-          </div>
-          <div className="text-3xs text-slate-500 mt-0.5">Belanja ≥ Rp 5 juta</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setTier(tier === 'high' ? 'all' : 'high');
-            setPage(0);
-          }}
-          className={`text-left p-3.5 rounded-2xl border transition ${
-            tier === 'high'
-              ? 'bg-violet-50 border-violet-400 ring-1 ring-violet-400/30'
-              : 'bg-white border-slate-200/80 hover:border-violet-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>High Spender</span>
-            <Sparkles className="w-4 h-4 text-violet-600" />
-          </div>
-          <div className="text-xl font-bold text-violet-700 mt-1 font-mono">
-            {formatNumber(MASTER_DB_STATS.highSpenders)}
-          </div>
-          <div className="text-3xs text-slate-500 mt-0.5">Belanja Rp 3 – 5 juta</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setTahun(tahun === 'loyal' ? 'all' : 'loyal');
-            setPage(0);
-          }}
-          className={`text-left p-3.5 rounded-2xl border transition ${
-            tahun === 'loyal'
-              ? 'bg-sky-50 border-sky-400 ring-1 ring-sky-400/30'
-              : 'bg-white border-slate-200/80 hover:border-sky-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Loyal Lintas Tahun</span>
-            <Flame className="w-4 h-4 text-sky-600" />
-          </div>
-          <div className="text-xl font-bold text-sky-700 mt-1 font-mono">
-            {formatNumber(MASTER_DB_STATS.loyalMultiYear)}
-          </div>
-          <div className="text-3xs text-slate-500 mt-0.5">Belanja 2+ tahun (2022–2025)</div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setTahun(tahun === '2025' ? 'all' : '2025');
-            setPage(0);
-          }}
-          className={`text-left p-3.5 rounded-2xl border transition ${
-            tahun === '2025'
-              ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500/30'
-              : 'bg-white border-slate-200/80 hover:border-emerald-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Aktif 2025</span>
-            <Calendar className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-xl font-bold text-emerald-700 mt-1 font-mono">
-            {formatNumber(MASTER_DB_STATS.active2025)}
-          </div>
-          <div className="text-3xs text-slate-500 mt-0.5">Prioritas broadcast hangat</div>
-        </button>
-      </div>
-
-      {/* Server-Side Filter Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {/* Search Nama / WA */}
-          <div className="relative">
+        {/* Row 2: Compact 1-Line Search + Sort + Filter Lanjutan Toggle */}
+        <div className="p-3 flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cari Nama atau No. WA (628...)"
+              placeholder="Cari Nama customer atau No. WA (628...)..."
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
             />
           </div>
 
-          {/* Tahun Aktif */}
           <select
-            aria-label="Filter Tahun Aktif"
-            value={tahun}
+            aria-label="Urutkan Data"
+            value={sort}
             onChange={(e) => {
-              setTahun(e.target.value as TahunFilter);
+              setSort(e.target.value as SortOption);
               setPage(0);
             }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
           >
-            <option value="all">Tahun Aktif: Semua (2022–2026 · {formatNumber(liveTotalCustomers)})</option>
-            <option value="2026">Aktif 2026 — WA Commerce ({formatNumber(liveActive2026)})</option>
-            <option value="loyal">Loyal Lintas Tahun 2022–2026 (8.980)</option>
-            <option value="2025">Aktif 2025 (22.631)</option>
-            <option value="2025_only">Baru di 2025 Saja (19.726)</option>
-            <option value="2024_only">Win-Back 2024 Saja (224.287)</option>
-            <option value="2023">Aktif 2023 (89.001)</option>
-            <option value="2023_only">Ultra Win-Back 2023 Saja (83.877)</option>
-            <option value="2022">Aktif 2022 (11.376)</option>
-            <option value="2022_only">Ultra Win-Back 2022 Saja (10.095)</option>
+            <option value="-Total Belanja Rp">Urut: Belanja Tertinggi</option>
+            <option value="-Total Order">Urut: Order Terbanyak</option>
+            <option value="-Terakhir Belanja">Urut: Terbaru Belanja</option>
+            <option value="Terakhir Belanja">Urut: Terlama (Win-Back)</option>
+            <option value="Nama Customer">Urut: Nama (A–Z)</option>
           </select>
 
-          {/* Tier Spender */}
-          <select
-            aria-label="Filter Tier Spender"
-            value={tier}
-            onChange={(e) => {
-              setTier(e.target.value as TierFilter);
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Tier Belanja: Semua</option>
-            <option value="top">Top Spender (≥ Rp 5 Juta)</option>
-            <option value="high">High Spender (Rp 3 – 5 Juta)</option>
-            <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
-            <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
-            <option value="new_buyer">New Buyer (1 Order)</option>
-            <option value="regular">Regular (&lt; Rp 1 Juta)</option>
-          </select>
+          {(() => {
+            const activeAdvCount = [
+              tahun !== 'all',
+              tier !== 'all',
+              marketplace !== 'all',
+              buyerType !== 'all',
+              lifecycle !== 'all',
+              provinsi !== 'all',
+              effectiveVarian !== 'all',
+            ].filter(Boolean).length;
 
-          {/* Marketplace / Channel */}
-          <select
-            aria-label="Filter Channel & Marketplace"
-            value={marketplace}
-            onChange={(e) => {
-              setMarketplace(e.target.value);
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Channel: Semua (Marketplace + WA Commerce)</option>
-            <option value="__MARKETPLACE_ONLY__">Semua Marketplace (Non-WA Commerce)</option>
-            {MARKETPLACE_OPTIONS.map((mp) => (
-              <option key={mp} value={mp}>
-                {mp}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Row 2: Tipe Buyer, Lifecycle, Provinsi, Varian */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {/* Tipe Buyer (B2B Reseller vs B2C Retail) */}
-          <select
-            aria-label="Filter Tipe Buyer"
-            value={buyerType}
-            onChange={(e) => {
-              setBuyerType(e.target.value as BuyerTypeFilter);
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Tipe Buyer: Semua (Retail + Reseller)</option>
-            <option value="retail">B2C Retail (End-User &lt; 10 pcs/ord)</option>
-            <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
-          </select>
-
-          {/* Lifecycle Status */}
-          <select
-            aria-label="Filter Status Order Lifecycle"
-            value={lifecycle}
-            onChange={(e) => {
-              setLifecycle(e.target.value as LifecycleFilter);
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Lifecycle: Semua Status Order</option>
-            <option value="new_buyer">New Buyer (1x Order)</option>
-            <option value="repeat_buyer">Repeat Buyer (2–3x Order)</option>
-            <option value="loyal_buyer">Loyal / Power Buyer (≥ 4x Order)</option>
-          </select>
-
-          {/* Provinsi */}
-          <select
-            aria-label="Filter Provinsi"
-            value={provinsi}
-            onChange={(e) => {
-              setProvinsi(e.target.value);
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Provinsi: Semua (33 Provinsi)</option>
-            <option value="__EMPTY__">Tanpa Provinsi / Belum Terisi</option>
-            {INDONESIA_PROVINCES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-
-          {/* Varian Populer */}
-          <select
-            aria-label="Filter Varian Parfum"
-            value={varian}
-            onChange={(e) => {
-              setVarian(e.target.value);
-              setCustomVarian('');
-              setPage(0);
-            }}
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          >
-            <option value="all">Varian Parfum: Semua</option>
-            {POPULAR_VARIANTS.map((v) => (
-              <option key={v.value} value={v.value}>
-                {v.label}
-              </option>
-            ))}
-          </select>
-
-          {/* Custom SKU / Varian keyword */}
-          <input
-            type="text"
-            value={customVarian}
-            onChange={(e) => {
-              setCustomVarian(e.target.value);
-              if (e.target.value.trim()) setVarian('all');
-              setPage(0);
-            }}
-            placeholder="Atau ketik SKU/Varian lain (cth: 100ML)"
-            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-          />
-
-          {/* Sort + Reset */}
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Urutkan Data"
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value as SortOption);
-                setPage(0);
-              }}
-              className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-            >
-              <option value="-Total Belanja Rp">Urut: Belanja Tertinggi</option>
-              <option value="-Total Order">Urut: Order Terbanyak</option>
-              <option value="-Terakhir Belanja">Urut: Terbaru Belanja</option>
-              <option value="Terakhir Belanja">Urut: Terlama (Win-Back)</option>
-              <option value="Nama Customer">Urut: Nama (A–Z)</option>
-            </select>
-
-            {hasActiveFilters && (
+            return (
               <button
                 type="button"
-                onClick={resetFilters}
-                title="Reset semua filter"
-                className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition"
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition ${
+                  showAdvancedFilters || activeAdvCount > 0
+                    ? 'bg-emerald-50 text-[#127a60] border-emerald-200'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                }`}
               >
-                <RotateCcw className="w-4 h-4" />
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Filter Lanjutan</span>
+                {activeAdvCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#127a60] text-white text-3xs font-mono font-bold">
+                    {activeAdvCount}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showAdvancedFilters ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            )}
-          </div>
+            );
+          })()}
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              title="Reset semua filter"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
         </div>
+
+        {/* Collapsible Advanced Filters Panel */}
+        {showAdvancedFilters && (
+          <div className="px-3 pb-3 pt-2.5 border-t border-slate-100 bg-slate-50/40 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {/* Tahun Aktif */}
+            <select
+              aria-label="Filter Tahun Aktif"
+              value={tahun}
+              onChange={(e) => {
+                setTahun(e.target.value as TahunFilter);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Tahun Aktif: Semua (2022–2026)</option>
+              <option value="2026">Aktif 2026 — WA Commerce ({formatNumber(liveActive2026)})</option>
+              <option value="loyal">Loyal Lintas Tahun 2022–2026 (8.980)</option>
+              <option value="2025">Aktif 2025 (22.631)</option>
+              <option value="2025_only">Baru di 2025 Saja (19.726)</option>
+              <option value="2024_only">Win-Back 2024 Saja (224.287)</option>
+              <option value="2023">Aktif 2023 (89.001)</option>
+              <option value="2023_only">Ultra Win-Back 2023 Saja (83.877)</option>
+              <option value="2022">Aktif 2022 (11.376)</option>
+              <option value="2022_only">Ultra Win-Back 2022 Saja (10.095)</option>
+            </select>
+
+            {/* Tier Spender */}
+            <select
+              aria-label="Filter Tier Spender"
+              value={tier}
+              onChange={(e) => {
+                setTier(e.target.value as TierFilter);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Tier Belanja: Semua</option>
+              <option value="top">Top Spender (≥ Rp 5 Juta)</option>
+              <option value="high">High Spender (Rp 3 – 5 Juta)</option>
+              <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
+              <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
+              <option value="new_buyer">New Buyer (1 Order)</option>
+              <option value="regular">Regular (&lt; Rp 1 Juta)</option>
+            </select>
+
+            {/* Marketplace / Channel */}
+            <select
+              aria-label="Filter Channel & Marketplace"
+              value={marketplace}
+              onChange={(e) => {
+                setMarketplace(e.target.value);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Channel: Semua (Marketplace + WA)</option>
+              <option value="__MARKETPLACE_ONLY__">Semua Marketplace (Non-WA)</option>
+              {MARKETPLACE_OPTIONS.map((mp) => (
+                <option key={mp} value={mp}>
+                  {mp}
+                </option>
+              ))}
+            </select>
+
+            {/* Tipe Buyer */}
+            <select
+              aria-label="Filter Tipe Buyer"
+              value={buyerType}
+              onChange={(e) => {
+                setBuyerType(e.target.value as BuyerTypeFilter);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Tipe Buyer: Semua (Retail + Reseller)</option>
+              <option value="retail">B2C Retail (End-User &lt; 10 pcs/ord)</option>
+              <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
+            </select>
+
+            {/* Lifecycle Status */}
+            <select
+              aria-label="Filter Status Order Lifecycle"
+              value={lifecycle}
+              onChange={(e) => {
+                setLifecycle(e.target.value as LifecycleFilter);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Lifecycle: Semua Status Order</option>
+              <option value="new_buyer">New Buyer (1x Order)</option>
+              <option value="repeat_buyer">Repeat Buyer (2–3x Order)</option>
+              <option value="loyal_buyer">Loyal / Power Buyer (≥ 4x Order)</option>
+            </select>
+
+            {/* Provinsi */}
+            <select
+              aria-label="Filter Provinsi"
+              value={provinsi}
+              onChange={(e) => {
+                setProvinsi(e.target.value);
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Provinsi: Semua (33 Provinsi)</option>
+              <option value="__EMPTY__">Tanpa Provinsi / Belum Terisi</option>
+              {INDONESIA_PROVINCES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            {/* Varian Populer */}
+            <select
+              aria-label="Filter Varian Parfum"
+              value={varian}
+              onChange={(e) => {
+                setVarian(e.target.value);
+                setCustomVarian('');
+                setPage(0);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Varian Parfum: Semua</option>
+              {POPULAR_VARIANTS.map((v) => (
+                <option key={v.value} value={v.value}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+
+            {/* Custom SKU / Varian keyword */}
+            <input
+              type="text"
+              value={customVarian}
+              onChange={(e) => {
+                setCustomVarian(e.target.value);
+                if (e.target.value.trim()) setVarian('all');
+                setPage(0);
+              }}
+              placeholder="Ketik SKU/Varian lain (cth: 100ML)"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            />
+          </div>
+        )}
       </div>
 
       {/* Error State */}

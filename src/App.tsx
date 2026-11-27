@@ -15,6 +15,10 @@ import { Header } from './components/Header';
 import { LiveChatsModule } from './components/LiveChatsModule';
 import { BroadcastStudioModule } from './components/BroadcastStudioModule';
 import { MasterDatabaseModule } from './components/MasterDatabaseModule';
+import {
+  CdpIntelligenceModule,
+  ProfilingFilterPreset,
+} from './components/CdpIntelligenceModule';
 import { CrmModule } from './components/CrmModule';
 import { CustomerHappinessModule } from './components/CustomerHappinessModule';
 
@@ -23,10 +27,16 @@ export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [liveChatIntent, setLiveChatIntent] = useState<LiveChatIntent | null>(null);
+  const [profilingPreset, setProfilingPreset] = useState<ProfilingFilterPreset | null>(null);
 
   const handleOpenInLiveChat = (intent: LiveChatIntent) => {
     setLiveChatIntent(intent);
     setActiveTab('live-chats');
+  };
+
+  const handleNavigateToProfiling = (preset: ProfilingFilterPreset) => {
+    setProfilingPreset(preset);
+    setActiveTab('master-database');
   };
 
   // CRM Live Data (WACOMMERCE REST API)
@@ -100,7 +110,19 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'master-database' && (
-            <MasterDatabaseModule onOpenInLiveChat={handleOpenInLiveChat} />
+            <MasterDatabaseModule
+              onOpenInLiveChat={handleOpenInLiveChat}
+              initialPreset={profilingPreset}
+              onClearPreset={() => setProfilingPreset(null)}
+              onOpenCdpIntelligence={() => setActiveTab('cdp-intelligence')}
+            />
+          )}
+
+          {activeTab === 'cdp-intelligence' && (
+            <CdpIntelligenceModule
+              onOpenInLiveChat={handleOpenInLiveChat}
+              onNavigateToProfiling={handleNavigateToProfiling}
+            />
           )}
 
           {activeTab === 'crm-cs' && (
