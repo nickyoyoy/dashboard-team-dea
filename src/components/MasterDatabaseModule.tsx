@@ -707,8 +707,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
             >
               <option value="all">Tipe Buyer: Semua (Retail + Reseller)</option>
-              <option value="retail">B2C Retail (End-User &lt; 10 pcs/ord)</option>
-              <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
+              <option value="retail">B2C Retail (End-User &lt; 15 pcs/ord)</option>
+              <option value="reseller">B2B Reseller (≥ 15 pcs/order)</option>
             </select>
 
             {/* Lifecycle Status */}
@@ -1213,7 +1213,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Segmen Tipe Buyer (B2B vs B2C)</h3>
                   <p className="text-2xs text-slate-500">
-                    Pemisahan otomatis Reseller (≥ 10 pcs/order) dan konsumen Retail harian
+                    Pemisahan otomatis Reseller (≥ 15 pcs dalam 1 pesanan) dan konsumen Retail harian
                   </p>
                 </div>
 

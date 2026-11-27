@@ -1075,7 +1075,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                   >
                     <option value="all">Semua Tipe Buyer (Retail + Reseller)</option>
                     <option value="retail">B2C Retail (End-User)</option>
-                    <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
+                    <option value="reseller">B2B Reseller (≥ 15 pcs/order)</option>
                   </select>
 
                   <select

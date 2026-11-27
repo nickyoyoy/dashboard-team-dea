@@ -201,7 +201,7 @@ function computeRfmProfile({
     segmentBadge = freq <= 1 ? 'sky' : recencyDays <= 90 ? 'emerald' : 'rose';
     nextBestAction =
       freq <= 1
-        ? `Onboarding jalur Reseller Resmi! Kirim pricelist grosir, tier diskon kulakan (≥10 pcs), & katalog best-seller.`
+        ? `Onboarding jalur Reseller Resmi! Kirim pricelist grosir, tier diskon kulakan (≥15 pcs), & katalog best-seller.`
         : `Tawarkan paket restock grosir varian fast-moving (${favoriteProduct || scentFamily || 'best-seller'}) dengan margin khusus Reseller.`;
   } else if (monetary >= 3000000 || (freq >= 3 && recencyDays <= 60)) {
     segment = 'Champions';
@@ -458,8 +458,8 @@ async function handleProfile(cfg, headers, rawPhone) {
   );
   const isReseller =
     String(master?.['Tipe Buyer'] || '').trim().toLowerCase() === 'reseller' ||
-    maxSingleOrderQty >= 10 ||
-    (totalOrder > 0 && totalQty / totalOrder >= 10);
+    maxSingleOrderQty >= 15 ||
+    (totalOrder > 0 && totalQty / totalOrder >= 15);
 
   const rfm = computeRfmProfile({
     totalOrder,

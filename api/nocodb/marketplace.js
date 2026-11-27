@@ -341,7 +341,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
 
     const ex = existingMap.get(rec.kontak);
     if (!ex) {
-      const isResellerNew = rec.maxOrderQty >= 10 || rec.totalQty / Math.max(1, rec.orderCount) >= 10;
+      const isResellerNew = rec.maxOrderQty >= 15 || rec.totalQty / Math.max(1, rec.orderCount) >= 15;
       const insertRow = {
         'Nama Customer': rec.nama.slice(0, 120),
         'Kontak WhatsApp': rec.kontak,
@@ -384,7 +384,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
       const mergedOrders = (Number(ex['Total Order']) || 0) + rec.orderCount;
       const mergedQty = (Number(ex['Total Qty']) || 0) + rec.totalQty;
       const isResellerUpd =
-        rec.maxOrderQty >= 10 || mergedQty / Math.max(1, mergedOrders) >= 10;
+        rec.maxOrderQty >= 15 || mergedQty / Math.max(1, mergedOrders) >= 15;
 
       const patchPayload = {
         Id: ex.Id,

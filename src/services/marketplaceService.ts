@@ -255,7 +255,7 @@ export function getCustomerStatusTags(rec: MarketplaceCustomerRecord): {
 } {
   const avgQty = rec.totalOrder > 0 ? rec.totalQty / rec.totalOrder : 0;
   const isReseller =
-    (rec.tipeBuyer || '').toLowerCase() === 'reseller' || avgQty >= 10;
+    (rec.tipeBuyer || '').toLowerCase() === 'reseller' || avgQty >= 15;
 
   const buyerTag = isReseller
     ? {
