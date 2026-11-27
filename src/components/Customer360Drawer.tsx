@@ -14,7 +14,11 @@ import {
   AlertCircle,
   Link2,
 } from 'lucide-react';
-import { CdpCustomer360Profile, fetchCdpProfile } from '../services/cdpService';
+import {
+  CdpCustomer360Profile,
+  fetchCdpProfile,
+  updateCustomerBuyerType,
+} from '../services/cdpService';
 import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatDateWIB, formatNumber } from '../utils/formatters';
 
@@ -23,6 +27,7 @@ interface Customer360DrawerProps {
   fallbackName?: string;
   onClose: () => void;
   onOpenInLiveChat?: (intent: LiveChatIntent) => void;
+  onBuyerTypeChanged?: () => void;
 }
 
 function getSegmentBadgeClass(tone: string): string {
@@ -47,10 +52,28 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
   fallbackName,
   onClose,
   onOpenInLiveChat,
+  onBuyerTypeChanged,
 }) => {
   const [profile, setProfile] = useState<CdpCustomer360Profile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isTogglingBuyerType, setIsTogglingBuyerType] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleToggleBuyerType = async () => {
+    if (!profile || isTogglingBuyerType) return;
+    const nextType = profile.rfm.statusMatrix?.isReseller ? 'retail' : 'reseller';
+    setIsTogglingBuyerType(true);
+    try {
+      await updateCustomerBuyerType(profile.phone, nextType);
+      const refreshed = await fetchCdpProfile(profile.phone);
+      setProfile(refreshed);
+      onBuyerTypeChanged?.();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengubah tipe buyer');
+    } finally {
+      setIsTogglingBuyerType(false);
+    }
+  };
 
   useEffect(() => {
     if (!phone) {
@@ -94,6 +117,17 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                 <Fingerprint className="w-3 h-3" />
                 <span>{profile?.oneId || `SCP-${phone}`}</span>
               </span>
+              {profile?.rfm.statusMatrix && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-3xs font-bold ${
+                    profile.rfm.statusMatrix.isReseller
+                      ? 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  <span>{profile.rfm.statusMatrix.buyerType}</span>
+                </span>
+              )}
               {profile && (
                 <span
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-3xs font-bold ${getSegmentBadgeClass(
@@ -101,12 +135,9 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                   )}`}
                 >
                   <Award className="w-3 h-3" />
-                  <span>RFM: {profile.rfm.segment}</span>
+                  <span>{profile.rfm.segment}</span>
                 </span>
               )}
-              <span className="text-3xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold">
-                CDP 360° View
-              </span>
             </div>
             <h3 className="text-base font-bold text-slate-900 mt-1.5 truncate">
               {profile?.name || fallbackName || phone}
@@ -152,6 +183,80 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
             </div>
           ) : profile ? (
             <>
+              {/* 4-Dimension Multi-Tag Customer Status Matrix */}
+              {profile.rfm.statusMatrix && (
+                <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-3xs uppercase tracking-wide font-bold text-slate-400">
+                        Customer Status Matrix (Multi-Dimensi)
+                      </div>
+                      <div className="text-xs font-bold text-slate-900 mt-0.5">
+                        {profile.rfm.statusMatrix.personaLabel}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isTogglingBuyerType}
+                      onClick={handleToggleBuyerType}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 text-3xs font-semibold text-slate-600 transition disabled:opacity-50"
+                      title="Koreksi manual status B2B Reseller / B2C Retail di NocoDB"
+                    >
+                      {isTogglingBuyerType
+                        ? 'Menyimpan...'
+                        : profile.rfm.statusMatrix.isReseller
+                        ? 'Ubah ke B2C Retail'
+                        : 'Tandai B2B Reseller'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 px-2 py-1.5">
+                      <div className="text-3xs text-slate-400">1. Tipe Buyer</div>
+                      <div
+                        className={`text-2xs font-bold mt-0.5 ${
+                          profile.rfm.statusMatrix.isReseller
+                            ? 'text-indigo-700'
+                            : 'text-slate-800'
+                        }`}
+                      >
+                        {profile.rfm.statusMatrix.buyerType}
+                      </div>
+                      <div className="text-3xs text-slate-400 font-mono">
+                        ~{profile.rfm.avgQtyPerOrder ?? 0} pcs/ord
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 px-2 py-1.5">
+                      <div className="text-3xs text-slate-400">2. Lifecycle</div>
+                      <div className="text-2xs font-bold text-emerald-700 mt-0.5">
+                        {profile.rfm.statusMatrix.lifecycle}
+                      </div>
+                      <div className="text-3xs text-slate-400 font-mono">
+                        {profile.totalOrder}x order
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 px-2 py-1.5">
+                      <div className="text-3xs text-slate-400">3. Spend Tier</div>
+                      <div className="text-2xs font-bold text-amber-700 mt-0.5">
+                        {profile.rfm.statusMatrix.spendTier}
+                      </div>
+                      <div className="text-3xs text-slate-400 font-mono">
+                        {formatCurrencyIDR(profile.totalBelanjaRp)}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 px-2 py-1.5">
+                      <div className="text-3xs text-slate-400">4. Aktivitas</div>
+                      <div className="text-2xs font-bold text-sky-700 mt-0.5">
+                        {profile.rfm.statusMatrix.activityStatus}
+                      </div>
+                      <div className="text-3xs text-slate-400 font-mono">
+                        {profile.rfm.recencyDays} hr lalu
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* KPI Metrics Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="bg-white rounded-xl p-3 border border-slate-200/80">

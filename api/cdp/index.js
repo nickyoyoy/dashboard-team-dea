@@ -129,15 +129,27 @@ function estimateRefillDate(orderMs, items) {
   return new Date(refillMs + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-function computeRfmProfile({ totalOrder, totalBelanjaRp, lastOrderDate, favoriteProduct, scentFamily }) {
+function computeRfmProfile({
+  totalOrder,
+  totalQty,
+  totalBelanjaRp,
+  lastOrderDate,
+  activeYears,
+  favoriteProduct,
+  scentFamily,
+  isReseller,
+  maxSingleOrderQty,
+}) {
   const nowMs = Date.now();
   const parsedLast = Date.parse(lastOrderDate || '');
   const recencyDays = isNaN(parsedLast)
     ? 365
     : Math.max(0, Math.floor((nowMs - parsedLast) / (24 * 60 * 60 * 1000)));
   const freq = Math.max(0, Number(totalOrder) || 0);
+  const qty = Math.max(0, Number(totalQty) || 0);
   const monetary = Math.max(0, Number(totalBelanjaRp) || 0);
   const aov = freq > 0 ? Math.round(monetary / freq) : 0;
+  const avgQtyPerOrder = freq > 0 ? Number((qty / freq).toFixed(1)) : 0;
 
   const rScore =
     recencyDays <= 30 ? 5 : recencyDays <= 60 ? 4 : recencyDays <= 120 ? 3 : recencyDays <= 240 ? 2 : 1;
@@ -146,11 +158,52 @@ function computeRfmProfile({ totalOrder, totalBelanjaRp, lastOrderDate, favorite
     monetary >= 3000000 ? 5 : monetary >= 1500000 ? 4 : monetary >= 600000 ? 3 : monetary >= 250000 ? 2 : 1;
   const healthScore = Math.round(((rScore * 0.4 + fScore * 0.3 + mScore * 0.3) / 5) * 100);
 
+  // 4 Orthogonal Customer Status Dimensions
+  const buyerType = isReseller ? 'B2B Reseller' : 'B2C Retail';
+  const multiYear = String(activeYears || '').includes(',');
+  const lifecycle =
+    freq >= 4 || multiYear ? 'Loyal' : freq >= 2 ? 'Repeat Buyer' : 'New Buyer';
+  const spendTier =
+    monetary >= 5000000
+      ? 'Top Spender'
+      : monetary >= 3000000
+      ? 'High Spender'
+      : monetary >= 1000000
+      ? 'Mid Spender'
+      : 'Regular';
+  const activityStatus =
+    recencyDays <= 60
+      ? 'Aktif'
+      : recencyDays <= 120
+      ? 'Warm'
+      : recencyDays <= 240
+      ? 'At-Risk'
+      : 'Dormant';
+
+  // Smart combined Persona Label
+  let personaLabel = `${lifecycle} · ${spendTier}`;
+  if (isReseller) {
+    if (freq <= 1) personaLabel = `New Reseller · ${spendTier}`;
+    else if (freq >= 4 || monetary >= 5000000) personaLabel = `Key Account Reseller · ${spendTier}`;
+    else personaLabel = `Active Reseller · ${spendTier}`;
+  } else if (spendTier === 'Top Spender' || spendTier === 'High Spender') {
+    personaLabel = activityStatus === 'At-Risk' || activityStatus === 'Dormant'
+      ? `At-Risk VIP Retail`
+      : `VIP Retail · ${lifecycle}`;
+  }
+
   let segment = 'Hibernating';
   let segmentBadge = 'amber';
   let nextBestAction = 'Kirim promo Welcome Back + subsidi ongkir untuk reaktivasi belanja.';
 
-  if (monetary >= 3000000 || (freq >= 3 && recencyDays <= 60)) {
+  if (isReseller) {
+    segment = freq <= 1 ? 'New Reseller' : recencyDays <= 90 ? 'Active Reseller' : 'At-Risk Reseller';
+    segmentBadge = freq <= 1 ? 'sky' : recencyDays <= 90 ? 'emerald' : 'rose';
+    nextBestAction =
+      freq <= 1
+        ? `Onboarding jalur Reseller Resmi! Kirim pricelist grosir, tier diskon kulakan (≥10 pcs), & katalog best-seller.`
+        : `Tawarkan paket restock grosir varian fast-moving (${favoriteProduct || scentFamily || 'best-seller'}) dengan margin khusus Reseller.`;
+  } else if (monetary >= 3000000 || (freq >= 3 && recencyDays <= 60)) {
     segment = 'Champions';
     segmentBadge = 'emerald';
     nextBestAction = 'Berikan layanan VIP Concierge CS Tri & akses prioritas bundling edisi terbatas.';
@@ -177,6 +230,8 @@ function computeRfmProfile({ totalOrder, totalBelanjaRp, lastOrderDate, favorite
     frequency: freq,
     monetary,
     aov,
+    avgQtyPerOrder,
+    maxSingleOrderQty: maxSingleOrderQty || 0,
     rScore,
     fScore,
     mScore,
@@ -184,6 +239,14 @@ function computeRfmProfile({ totalOrder, totalBelanjaRp, lastOrderDate, favorite
     segment,
     segmentBadge,
     nextBestAction,
+    statusMatrix: {
+      buyerType,
+      isReseller: Boolean(isReseller),
+      lifecycle,
+      spendTier,
+      activityStatus,
+      personaLabel,
+    },
   };
 }
 
@@ -206,7 +269,24 @@ async function handleOverview(cfg, headers) {
     `(PredictedRefillDate,ge,${minus14Wib})~and(PredictedRefillDate,le,${plus14Wib})`
   );
 
-  const [custRes, ordRes, itemRes, idRes, intRes, refillRes] = await Promise.all([
+  const pct = (part, whole) =>
+    whole > 0 ? Number(((part / whole) * 100).toFixed(2)) : 0;
+
+  const [
+    custRes,
+    ordRes,
+    itemRes,
+    idRes,
+    intRes,
+    refillRes,
+    topRes,
+    highRes,
+    midRes,
+    resellerRes,
+    newBuyerRes,
+    resellerNewRes,
+    resellerTopRes,
+  ] = await Promise.all([
     fetchJson(`${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id`, { headers }),
     fetchJson(`${base}/${TABLE_IDS.orders}/records?limit=1&fields=Id`, { headers }),
     fetchJson(`${base}/${TABLE_IDS.items}/records?limit=1&fields=Id`, { headers }),
@@ -216,19 +296,75 @@ async function handleOverview(cfg, headers) {
       `${base}/${TABLE_IDS.orders}/records?limit=12&sort=-OrderDate&where=${refillWhere}&fields=OrderId,OneId,CustomerPhone,CustomerName,OrderDate,TotalAmountRp,ItemsSummary,PredictedRefillDate,ShippingProvince`,
       { headers }
     ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Total Belanja Rp,ge,5000000)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Total Belanja Rp,ge,3000000)~and(Total Belanja Rp,lt,5000000)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Total Belanja Rp,ge,1000000)~and(Total Belanja Rp,lt,3000000)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Tipe Buyer,eq,Reseller)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Total Order,eq,1)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Tipe Buyer,eq,Reseller)~and(Total Order,eq,1)')}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id&where=${encodeURIComponent('(Tipe Buyer,eq,Reseller)~and(Total Belanja Rp,ge,5000000)')}`,
+      { headers }
+    ),
   ]);
+
+  const total = Number(custRes?.pageInfo?.totalRows || 0);
+  const topCount = Number(topRes?.pageInfo?.totalRows || 0);
+  const highCount = Number(highRes?.pageInfo?.totalRows || 0);
+  const midCount = Number(midRes?.pageInfo?.totalRows || 0);
+  const regularCount = Math.max(0, total - topCount - highCount - midCount);
+  const resellerCount = Number(resellerRes?.pageInfo?.totalRows || 0);
+  const retailCount = Math.max(0, total - resellerCount);
+  const newBuyerCount = Number(newBuyerRes?.pageInfo?.totalRows || 0);
+  const repeatBuyerCount = Math.max(0, total - newBuyerCount);
+  const resellerNewBuyerCount = Number(resellerNewRes?.pageInfo?.totalRows || 0);
+  const resellerTopSpenderCount = Number(resellerTopRes?.pageInfo?.totalRows || 0);
 
   return {
     ok: true,
     todayWib,
     tables: TABLE_IDS,
     counts: {
-      goldenRecords: Number(custRes?.pageInfo?.totalRows || 0),
+      goldenRecords: total,
       itemizedOrders: Number(ordRes?.pageInfo?.totalRows || 0),
       skuOrderItems: Number(itemRes?.pageInfo?.totalRows || 0),
       resolvedIdentities: Number(idRes?.pageInfo?.totalRows || 0),
       interactionsLogged: Number(intRes?.pageInfo?.totalRows || 0),
       refillRadarCount: Number(refillRes?.pageInfo?.totalRows || 0),
+    },
+    spenderBreakdown: {
+      top: { count: topCount, pct: pct(topCount, total) },
+      high: { count: highCount, pct: pct(highCount, total) },
+      mid: { count: midCount, pct: pct(midCount, total) },
+      regular: { count: regularCount, pct: pct(regularCount, total) },
+    },
+    buyerTypeBreakdown: {
+      reseller: { count: resellerCount, pct: pct(resellerCount, total) },
+      retail: { count: retailCount, pct: pct(retailCount, total) },
+      resellerNewBuyer: resellerNewBuyerCount,
+      resellerTopSpender: resellerTopSpenderCount,
+    },
+    lifecycleBreakdown: {
+      newBuyer: { count: newBuyerCount, pct: pct(newBuyerCount, total) },
+      repeatBuyer: { count: repeatBuyerCount, pct: pct(repeatBuyerCount, total) },
     },
     refillRadarSample: refillRes?.list || [],
   };
@@ -316,12 +452,25 @@ async function handleProfile(cfg, headers, rawPhone) {
       ? estimateRefillDate(Date.parse(lastOrderDate), [{ Qty: 1, SizeMl: 35 }])
       : '');
 
+  const maxSingleOrderQty = orders.reduce(
+    (mx, o) => Math.max(mx, Number(o.TotalQty) || 0),
+    0
+  );
+  const isReseller =
+    String(master?.['Tipe Buyer'] || '').trim().toLowerCase() === 'reseller' ||
+    maxSingleOrderQty >= 10 ||
+    (totalOrder > 0 && totalQty / totalOrder >= 10);
+
   const rfm = computeRfmProfile({
     totalOrder,
+    totalQty,
     totalBelanjaRp,
     lastOrderDate,
+    activeYears: String(master?.['Tahun Aktif'] || '').trim(),
     favoriteProduct: master?.['Produk Favorit'] || items[0]?.ProductName || '',
     scentFamily: topScentFamily,
+    isReseller,
+    maxSingleOrderQty,
   });
 
   // Synthesize identity graph nodes (stored + derived from master channels)
@@ -559,6 +708,43 @@ export default async function handler(req, res) {
       const result = await handleProfile(cfg, headers, phone);
       res.statusCode = result.statusCode;
       return res.end(JSON.stringify(result.body));
+    }
+
+    if (action === 'set-buyer-type') {
+      const phone = normalizePhone(urlObj.searchParams.get('phone') || '');
+      const buyerTypeRaw = (urlObj.searchParams.get('buyerType') || '').trim().toLowerCase();
+      if (!phone || (buyerTypeRaw !== 'reseller' && buyerTypeRaw !== 'retail')) {
+        res.statusCode = 400;
+        return res.end(
+          JSON.stringify({ ok: false, error: 'Parameter phone atau buyerType (reseller|retail) tidak valid.' })
+        );
+      }
+      const base = `${cfg.baseUrl}/api/v2/tables/${TABLE_IDS.customers}/records`;
+      const found = await fetchJson(
+        `${base}?limit=1&where=${encodeURIComponent(`(Kontak WhatsApp,eq,${phone})`)}&fields=Id`,
+        { headers }
+      );
+      const row = (found?.list || [])[0];
+      if (!row) {
+        res.statusCode = 404;
+        return res.end(JSON.stringify({ ok: false, error: 'Customer tidak ditemukan di Master DB.' }));
+      }
+      await fetchJson(base, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          Id: row.Id,
+          'Tipe Buyer': buyerTypeRaw === 'reseller' ? 'Reseller' : '',
+        }),
+      });
+      res.statusCode = 200;
+      return res.end(
+        JSON.stringify({
+          ok: true,
+          phone,
+          buyerType: buyerTypeRaw === 'reseller' ? 'B2B Reseller' : 'B2C Retail',
+        })
+      );
     }
 
     if (action === 'sync') {

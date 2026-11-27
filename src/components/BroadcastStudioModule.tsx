@@ -30,6 +30,7 @@ import {
   MarketplaceCustomerRecord,
   TahunFilter,
   TierFilter,
+  BuyerTypeFilter,
   SortOption,
   INDONESIA_PROVINCES,
   POPULAR_VARIANTS,
@@ -198,6 +199,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   // Target Audience Matrix state (Master DB)
   const [tahun, setTahun] = useState<TahunFilter>('loyal');
   const [tier, setTier] = useState<TierFilter>('all');
+  const [buyerType, setBuyerType] = useState<BuyerTypeFilter>('all');
   const [marketplace, setMarketplace] = useState<string>('all');
   const [provinsi, setProvinsi] = useState<string>('all');
   const [varian, setVarian] = useState<string>('all');
@@ -315,6 +317,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         sort,
         tahun,
         tier,
+        buyerType,
         marketplace,
         provinsi,
         varian,
@@ -327,7 +330,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [batchLimit, sort, tahun, tier, marketplace, provinsi, varian]);
+  }, [batchLimit, sort, tahun, tier, buyerType, marketplace, provinsi, varian]);
 
   useEffect(() => {
     loadTargets();
@@ -1062,6 +1065,17 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     <option value="mid">Mid Spender (Rp 1 – 3 Juta)</option>
                     <option value="repeat">Repeat Buyer (≥ 2 Order)</option>
                     <option value="new_buyer">New Buyer (1 Order)</option>
+                  </select>
+
+                  <select
+                    aria-label="Filter Tipe Buyer"
+                    value={buyerType}
+                    onChange={(e) => setBuyerType(e.target.value as BuyerTypeFilter)}
+                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="all">Semua Tipe Buyer (Retail + Reseller)</option>
+                    <option value="retail">B2C Retail (End-User)</option>
+                    <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
                   </select>
 
                   <select

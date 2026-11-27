@@ -282,6 +282,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
         provinsi: prov,
         orderCount: 0,
         totalQty: 0,
+        maxOrderQty: 0,
         totalBelanjaRp: 0,
         prodCounts: new Map(),
         years: new Set(),
@@ -293,6 +294,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
 
     rec.orderCount += 1;
     rec.totalQty += orderQty;
+    if (orderQty > rec.maxOrderQty) rec.maxOrderQty = orderQty;
     rec.totalBelanjaRp += totalRp;
     rec.years.add(yearStr);
     if (!rec.provinsi && prov) rec.provinsi = prov;
@@ -339,7 +341,8 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
 
     const ex = existingMap.get(rec.kontak);
     if (!ex) {
-      toInsert.push({
+      const isResellerNew = rec.maxOrderQty >= 10 || rec.totalQty / Math.max(1, rec.orderCount) >= 10;
+      const insertRow = {
         'Nama Customer': rec.nama.slice(0, 120),
         'Kontak WhatsApp': rec.kontak,
         'Provinsi': rec.provinsi,
@@ -351,7 +354,9 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
         'Tahun Aktif': Array.from(rec.years).sort().join(', '),
         'Order Pertama': rec.orderPertama,
         'Terakhir Belanja': rec.terakhirBelanja,
-      });
+      };
+      if (isResellerNew) insertRow['Tipe Buyer'] = 'Reseller';
+      toInsert.push(insertRow);
     } else {
       const exSources = new Set(
         String(ex['Sumber Marketplace'] || '')
@@ -376,16 +381,24 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
       const mergedLast =
         exLast && exLast > rec.terakhirBelanja ? exLast : rec.terakhirBelanja;
 
+      const mergedOrders = (Number(ex['Total Order']) || 0) + rec.orderCount;
+      const mergedQty = (Number(ex['Total Qty']) || 0) + rec.totalQty;
+      const isResellerUpd =
+        rec.maxOrderQty >= 10 || mergedQty / Math.max(1, mergedOrders) >= 10;
+
       const patchPayload = {
         Id: ex.Id,
         'Sumber Marketplace': Array.from(exSources).join(', '),
         'Tahun Aktif': Array.from(exYears).sort().join(', '),
-        'Total Order': (Number(ex['Total Order']) || 0) + rec.orderCount,
-        'Total Qty': (Number(ex['Total Qty']) || 0) + rec.totalQty,
+        'Total Order': mergedOrders,
+        'Total Qty': mergedQty,
         'Total Belanja Rp': (Number(ex['Total Belanja Rp']) || 0) + rec.totalBelanjaRp,
         'Order Pertama': mergedFirst,
         'Terakhir Belanja': mergedLast,
       };
+      if (isResellerUpd) {
+        patchPayload['Tipe Buyer'] = 'Reseller';
+      }
       if (!String(ex['Provinsi'] || '').trim() && rec.provinsi) {
         patchPayload['Provinsi'] = rec.provinsi;
       }
@@ -500,6 +513,23 @@ function buildNocoWhere(params) {
       clauses.push(`(Total Belanja Rp,gt,0)`);
       clauses.push(`(Total Belanja Rp,lt,1000000)`);
     }
+  }
+
+  const buyerType = (params.get('buyerType') || '').trim().toLowerCase();
+  if (buyerType === 'reseller') {
+    clauses.push(`(Tipe Buyer,eq,Reseller)`);
+  } else if (buyerType === 'retail') {
+    clauses.push(`(Tipe Buyer,isblank)`);
+  }
+
+  const lifecycle = (params.get('lifecycle') || '').trim().toLowerCase();
+  if (lifecycle === 'new_buyer') {
+    clauses.push(`(Total Order,eq,1)`);
+  } else if (lifecycle === 'repeat_buyer') {
+    clauses.push(`(Total Order,ge,2)`);
+    clauses.push(`(Total Order,le,3)`);
+  } else if (lifecycle === 'loyal_buyer') {
+    clauses.push(`(Total Order,ge,4)`);
   }
 
   const marketplace = sanitizeWhereVal(params.get('marketplace'));

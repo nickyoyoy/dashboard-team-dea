@@ -19,11 +19,41 @@ export interface CdpRefillRadarItem {
   ShippingProvince: string;
 }
 
+export interface CdpCountPct {
+  count: number;
+  pct: number;
+}
+
 export interface CdpOverviewResponse {
   ok: boolean;
   todayWib: string;
   counts: CdpOverviewCounts;
+  spenderBreakdown?: {
+    top: CdpCountPct;
+    high: CdpCountPct;
+    mid: CdpCountPct;
+    regular: CdpCountPct;
+  };
+  buyerTypeBreakdown?: {
+    reseller: CdpCountPct;
+    retail: CdpCountPct;
+    resellerNewBuyer: number;
+    resellerTopSpender: number;
+  };
+  lifecycleBreakdown?: {
+    newBuyer: CdpCountPct;
+    repeatBuyer: CdpCountPct;
+  };
   refillRadarSample: CdpRefillRadarItem[];
+}
+
+export interface CdpStatusMatrix {
+  buyerType: 'B2B Reseller' | 'B2C Retail' | string;
+  isReseller: boolean;
+  lifecycle: 'New Buyer' | 'Repeat Buyer' | 'Loyal' | string;
+  spendTier: 'Top Spender' | 'High Spender' | 'Mid Spender' | 'Regular' | string;
+  activityStatus: 'Aktif' | 'Warm' | 'At-Risk' | 'Dormant' | string;
+  personaLabel: string;
 }
 
 export interface CdpRfmMetrics {
@@ -31,6 +61,8 @@ export interface CdpRfmMetrics {
   frequency: number;
   monetary: number;
   aov: number;
+  avgQtyPerOrder?: number;
+  maxSingleOrderQty?: number;
   rScore: number;
   fScore: number;
   mScore: number;
@@ -38,6 +70,7 @@ export interface CdpRfmMetrics {
   segment: 'Champions' | 'Loyal Enthusiasts' | 'New Buyers' | 'At-Risk' | 'Hibernating' | 'Churned' | string;
   segmentBadge: 'emerald' | 'sky' | 'teal' | 'rose' | 'amber' | 'slate' | string;
   nextBestAction: string;
+  statusMatrix?: CdpStatusMatrix;
 }
 
 export interface CdpIdentityNode {
@@ -139,6 +172,21 @@ export async function fetchCdpProfile(
     throw new Error(json.error || `Gagal memuat profil 360° (${res.status})`);
   }
   return json.profile;
+}
+
+export async function updateCustomerBuyerType(
+  phone: string,
+  buyerType: 'reseller' | 'retail'
+): Promise<{ ok: boolean; buyerType: string }> {
+  const res = await fetch(
+    `/api/cdp?action=set-buyer-type&phone=${encodeURIComponent(phone)}&buyerType=${buyerType}`,
+    { method: 'PATCH' }
+  );
+  const json = await res.json();
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Gagal mengubah tipe buyer (${res.status})`);
+  }
+  return json;
 }
 
 export async function triggerCdpSync(): Promise<{

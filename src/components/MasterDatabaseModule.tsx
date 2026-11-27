@@ -29,6 +29,8 @@ import {
   MarketplaceCustomerRecord,
   TahunFilter,
   TierFilter,
+  BuyerTypeFilter,
+  LifecycleFilter,
   SortOption,
   MASTER_DB_STATS,
   INDONESIA_PROVINCES,
@@ -38,7 +40,7 @@ import {
   queryMarketplaceCustomers,
   fetchWacommerceSyncStatus,
   triggerWacommercePaidSync,
-  getSpendTierBadge,
+  getCustomerStatusTags,
   buildWaDraftMessage,
 } from '../services/marketplaceService';
 import {
@@ -62,6 +64,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [tahun, setTahun] = useState<TahunFilter>('all');
   const [tier, setTier] = useState<TierFilter>('all');
+  const [buyerType, setBuyerType] = useState<BuyerTypeFilter>('all');
+  const [lifecycle, setLifecycle] = useState<LifecycleFilter>('all');
   const [marketplace, setMarketplace] = useState<string>('all');
   const [provinsi, setProvinsi] = useState<string>('all');
   const [varian, setVarian] = useState<string>('all');
@@ -195,6 +199,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           sort,
           tahun,
           tier,
+          buyerType,
+          lifecycle,
           marketplace,
           provinsi,
           varian: effectiveVarian,
@@ -213,7 +219,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [page, pageSize, sort, tahun, tier, marketplace, provinsi, effectiveVarian, debouncedQuery]);
+  }, [page, pageSize, sort, tahun, tier, buyerType, lifecycle, marketplace, provinsi, effectiveVarian, debouncedQuery]);
 
   useEffect(() => {
     loadData();
@@ -227,6 +233,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     setDebouncedQuery('');
     setTahun('all');
     setTier('all');
+    setBuyerType('all');
+    setLifecycle('all');
     setMarketplace('all');
     setProvinsi('all');
     setVarian('all');
@@ -239,6 +247,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const hasActiveFilters =
     tahun !== 'all' ||
     tier !== 'all' ||
+    buyerType !== 'all' ||
+    lifecycle !== 'all' ||
     marketplace !== 'all' ||
     provinsi !== 'all' ||
     effectiveVarian !== 'all' ||
@@ -458,13 +468,13 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#127a60] text-white text-3xs font-bold tracking-wide">
                 <Fingerprint className="w-3 h-3" />
-                <span>CDP SPRINT 1 · LIVE</span>
+                <span>CDP SPRINT 2 · LIVE</span>
               </span>
               <span className="text-xs font-bold text-slate-900">
-                Relational OneID &amp; Itemized Transaction Engine
+                OneID, B2B/B2C Segmentation &amp; Spender Share (%)
               </span>
               <span className="text-3xs text-slate-500">
-                (Klik nama customer atau tombol <strong>360°</strong> untuk profil lengkap &amp; RFM)
+                (Klik nama customer atau <strong>360°</strong> untuk profil lengkap)
               </span>
             </div>
 
@@ -513,6 +523,129 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Spender % Share & B2B Reseller vs B2C Retail Breakdown */}
+          {cdpOverview.spenderBreakdown && cdpOverview.buyerTypeBreakdown && (
+            <div className="pt-2 border-t border-emerald-200/60 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-3xs">
+                <span className="font-bold text-slate-700 uppercase tracking-wide">
+                  Distribusi Spender (%) &amp; Tipe Buyer (Klik untuk Filter):
+                </span>
+                <span className="text-slate-500">
+                  Reseller Baru (1x):{' '}
+                  <strong className="text-indigo-700">
+                    {formatNumber(cdpOverview.buyerTypeBreakdown.resellerNewBuyer)}
+                  </strong>{' '}
+                  · Reseller Top Spender:{' '}
+                  <strong className="text-amber-700">
+                    {formatNumber(cdpOverview.buyerTypeBreakdown.resellerTopSpender)}
+                  </strong>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                {[
+                  {
+                    label: 'Top (≥5 Jt)',
+                    count: cdpOverview.spenderBreakdown.top.count,
+                    pct: cdpOverview.spenderBreakdown.top.pct,
+                    active: tier === 'top',
+                    tone: 'amber',
+                    onClick: () => {
+                      setTier(tier === 'top' ? 'all' : 'top');
+                      setPage(0);
+                    },
+                  },
+                  {
+                    label: 'High (3–5 Jt)',
+                    count: cdpOverview.spenderBreakdown.high.count,
+                    pct: cdpOverview.spenderBreakdown.high.pct,
+                    active: tier === 'high',
+                    tone: 'violet',
+                    onClick: () => {
+                      setTier(tier === 'high' ? 'all' : 'high');
+                      setPage(0);
+                    },
+                  },
+                  {
+                    label: 'Mid (1–3 Jt)',
+                    count: cdpOverview.spenderBreakdown.mid.count,
+                    pct: cdpOverview.spenderBreakdown.mid.pct,
+                    active: tier === 'mid',
+                    tone: 'emerald',
+                    onClick: () => {
+                      setTier(tier === 'mid' ? 'all' : 'mid');
+                      setPage(0);
+                    },
+                  },
+                  {
+                    label: 'Regular (<1 Jt)',
+                    count: cdpOverview.spenderBreakdown.regular.count,
+                    pct: cdpOverview.spenderBreakdown.regular.pct,
+                    active: tier === 'regular',
+                    tone: 'slate',
+                    onClick: () => {
+                      setTier(tier === 'regular' ? 'all' : 'regular');
+                      setPage(0);
+                    },
+                  },
+                  {
+                    label: 'B2B Reseller (≥10/ord)',
+                    count: cdpOverview.buyerTypeBreakdown.reseller.count,
+                    pct: cdpOverview.buyerTypeBreakdown.reseller.pct,
+                    active: buyerType === 'reseller',
+                    tone: 'indigo',
+                    onClick: () => {
+                      setBuyerType(buyerType === 'reseller' ? 'all' : 'reseller');
+                      setPage(0);
+                    },
+                  },
+                  {
+                    label: 'B2C Retail',
+                    count: cdpOverview.buyerTypeBreakdown.retail.count,
+                    pct: cdpOverview.buyerTypeBreakdown.retail.pct,
+                    active: buyerType === 'retail',
+                    tone: 'teal',
+                    onClick: () => {
+                      setBuyerType(buyerType === 'retail' ? 'all' : 'retail');
+                      setPage(0);
+                    },
+                  },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onClick}
+                    className={`text-left px-2.5 py-1.5 rounded-xl border transition ${
+                      item.active
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                        : 'bg-white/95 hover:bg-slate-50 text-slate-800 border-slate-200/80'
+                    }`}
+                  >
+                    <div
+                      className={`text-3xs font-medium truncate ${
+                        item.active ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.label}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                      <span className="text-xs font-bold font-mono">
+                        {formatNumber(item.count)}
+                      </span>
+                      <span
+                        className={`text-3xs font-mono font-bold ${
+                          item.active ? 'text-emerald-300' : 'text-[#127a60]'
+                        }`}
+                      >
+                        {item.pct.toFixed(2)}%
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {showRefillRadar && cdpOverview.refillRadarSample.length > 0 && (
             <div className="pt-2 border-t border-emerald-200/60 space-y-1.5">
@@ -732,7 +865,39 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           </select>
         </div>
 
+        {/* Row 2: Tipe Buyer, Lifecycle, Provinsi, Varian */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {/* Tipe Buyer (B2B Reseller vs B2C Retail) */}
+          <select
+            aria-label="Filter Tipe Buyer"
+            value={buyerType}
+            onChange={(e) => {
+              setBuyerType(e.target.value as BuyerTypeFilter);
+              setPage(0);
+            }}
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+          >
+            <option value="all">Tipe Buyer: Semua (Retail + Reseller)</option>
+            <option value="retail">B2C Retail (End-User &lt; 10 pcs/ord)</option>
+            <option value="reseller">B2B Reseller (≥ 10 pcs/order)</option>
+          </select>
+
+          {/* Lifecycle Status */}
+          <select
+            aria-label="Filter Status Order Lifecycle"
+            value={lifecycle}
+            onChange={(e) => {
+              setLifecycle(e.target.value as LifecycleFilter);
+              setPage(0);
+            }}
+            className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+          >
+            <option value="all">Lifecycle: Semua Status Order</option>
+            <option value="new_buyer">New Buyer (1x Order)</option>
+            <option value="repeat_buyer">Repeat Buyer (2–3x Order)</option>
+            <option value="loyal_buyer">Loyal / Power Buyer (≥ 4x Order)</option>
+          </select>
+
           {/* Provinsi */}
           <select
             aria-label="Filter Provinsi"
@@ -904,7 +1069,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 </tr>
               ) : (
                 records.map((rec) => {
-                  const tierBadge = getSpendTierBadge(rec.totalBelanjaRp, rec.totalOrder);
+                  const statusTags = getCustomerStatusTags(rec);
                   const isLoyal =
                     rec.tahunAktif.includes('2024') && rec.tahunAktif.includes('2025');
                   return (
@@ -947,15 +1112,29 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                           </button>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-bold text-slate-900 font-mono">
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-slate-900 font-mono whitespace-nowrap">
                           {formatCurrencyIDR(rec.totalBelanjaRp)}
                         </div>
-                        <span
-                          className={`inline-block mt-0.5 text-3xs px-1.5 py-0.5 rounded-md border font-semibold ${tierBadge.className}`}
-                        >
-                          {tierBadge.label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          <span
+                            className={`inline-block text-3xs px-1.5 py-0.5 rounded-md border font-semibold ${statusTags.spendTag.className}`}
+                          >
+                            {statusTags.spendTag.label}
+                          </span>
+                          <span
+                            className={`inline-block text-3xs px-1.5 py-0.5 rounded-md border font-semibold ${statusTags.lifecycleTag.className}`}
+                          >
+                            {statusTags.lifecycleTag.label}
+                          </span>
+                          {statusTags.isReseller && (
+                            <span
+                              className={`inline-block text-3xs px-1.5 py-0.5 rounded-md border font-bold ${statusTags.buyerTag.className}`}
+                            >
+                              B2B Reseller
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono">
                         <span className="font-bold text-slate-900">{rec.totalOrder}x</span>
@@ -1087,6 +1266,10 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
         fallbackName={selected360?.name}
         onClose={() => setSelected360(null)}
         onOpenInLiveChat={onOpenInLiveChat}
+        onBuyerTypeChanged={() => {
+          loadData();
+          loadSyncStatus();
+        }}
       />
     </div>
   );

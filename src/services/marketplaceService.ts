@@ -11,7 +11,11 @@ export interface MarketplaceCustomerRecord {
   tahunAktif: string;
   orderPertama: string;
   terakhirBelanja: string;
+  tipeBuyer?: string;
 }
+
+export type BuyerTypeFilter = 'all' | 'retail' | 'reseller';
+export type LifecycleFilter = 'all' | 'new_buyer' | 'repeat_buyer' | 'loyal_buyer';
 
 export type TahunFilter =
   | 'all'
@@ -42,6 +46,8 @@ export interface MarketplaceQueryParams {
   provinsi: string;
   varian: string;
   q: string;
+  buyerType?: BuyerTypeFilter;
+  lifecycle?: LifecycleFilter;
 }
 
 export interface MarketplaceQueryResult {
@@ -65,6 +71,7 @@ interface RawMarketplaceRow {
   ['Tahun Aktif']?: string;
   ['Order Pertama']?: string;
   ['Terakhir Belanja']?: string;
+  ['Tipe Buyer']?: string;
 }
 
 export const MASTER_DB_STATS = {
@@ -155,6 +162,7 @@ function mapRow(r: RawMarketplaceRow): MarketplaceCustomerRecord {
     tahunAktif: (r['Tahun Aktif'] || '').trim(),
     orderPertama: (r['Order Pertama'] || '').trim(),
     terakhirBelanja: (r['Terakhir Belanja'] || '').trim(),
+    tipeBuyer: (r['Tipe Buyer'] || '').trim(),
   };
 }
 
@@ -168,6 +176,8 @@ export async function queryMarketplaceCustomers(
   qs.set('sort', params.sort);
   if (params.tahun !== 'all') qs.set('tahun', params.tahun);
   if (params.tier !== 'all') qs.set('tier', params.tier);
+  if (params.buyerType && params.buyerType !== 'all') qs.set('buyerType', params.buyerType);
+  if (params.lifecycle && params.lifecycle !== 'all') qs.set('lifecycle', params.lifecycle);
   if (params.marketplace !== 'all') qs.set('marketplace', params.marketplace);
   if (params.provinsi !== 'all') qs.set('provinsi', params.provinsi);
   if (params.varian.trim() && params.varian !== 'all') qs.set('varian', params.varian.trim());
@@ -235,6 +245,67 @@ export function getSpendTierBadge(spend: number, orders: number): {
     label: 'Regular',
     className: 'bg-slate-100 text-slate-600 border-slate-200',
   };
+}
+
+export function getCustomerStatusTags(rec: MarketplaceCustomerRecord): {
+  isReseller: boolean;
+  buyerTag: { label: string; className: string };
+  lifecycleTag: { label: string; className: string };
+  spendTag: { label: string; className: string };
+} {
+  const avgQty = rec.totalOrder > 0 ? rec.totalQty / rec.totalOrder : 0;
+  const isReseller =
+    (rec.tipeBuyer || '').toLowerCase() === 'reseller' || avgQty >= 10;
+
+  const buyerTag = isReseller
+    ? {
+        label: 'B2B Reseller',
+        className: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      }
+    : {
+        label: 'B2C Retail',
+        className: 'bg-slate-50 text-slate-600 border-slate-200',
+      };
+
+  const isMultiYear = rec.tahunAktif.includes(',');
+  const lifecycleTag =
+    rec.totalOrder >= 4 || isMultiYear
+      ? {
+          label: 'Loyal',
+          className: 'bg-teal-50 text-teal-800 border-teal-200',
+        }
+      : rec.totalOrder >= 2
+      ? {
+          label: 'Repeat Buyer',
+          className: 'bg-sky-50 text-sky-700 border-sky-200',
+        }
+      : {
+          label: 'New Buyer',
+          className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        };
+
+  const spendTag =
+    rec.totalBelanjaRp >= 5000000
+      ? {
+          label: 'Top Spender',
+          className: 'bg-amber-50 text-amber-800 border-amber-200',
+        }
+      : rec.totalBelanjaRp >= 3000000
+      ? {
+          label: 'High Spender',
+          className: 'bg-violet-50 text-violet-700 border-violet-200',
+        }
+      : rec.totalBelanjaRp >= 1000000
+      ? {
+          label: 'Mid Spender',
+          className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        }
+      : {
+          label: 'Regular',
+          className: 'bg-slate-100 text-slate-600 border-slate-200',
+        };
+
+  return { isReseller, buyerTag, lifecycleTag, spendTag };
 }
 
 export function buildWaDraftMessage(rec: MarketplaceCustomerRecord): string {
@@ -312,6 +383,7 @@ export interface CustomerDbPhoneProfile {
   tahunAktif: string;
   orderPertama: string;
   terakhirBelanja: string;
+  tipeBuyer?: string;
 }
 
 export async function checkPhonesInCustomerDB(
