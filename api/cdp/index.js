@@ -1,0 +1,581 @@
+/**
+ * Unified Enterprise CDP 360° API (Sprint 1 — Slot 12/12 Vercel Hobby)
+ * Benchmarked against Alibaba OneID / Dataphin & Amazon Customer Profiles
+ *
+ * Actions:
+ *  - GET  /api/cdp?action=overview             -> Live CDP relational totals + refill radar + scent affinity
+ *  - GET  /api/cdp?action=profile&phone=628... -> Full Customer 360° Unified Profile (OneID, RFM, Orders, Items, Identities)
+ *  - POST /api/cdp?action=sync                 -> Idempotent incremental sync of WA Commerce PAID orders -> CDP tables
+ */
+
+const DEFAULT_NOCODB_URL =
+  'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io';
+const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
+
+const TABLE_IDS = {
+  customers: 'ma8elfbmdrdk1nd',
+  orders: 'mfn2hwjrudczpik',
+  items: 'mv1rl6bpfagjf39',
+  identities: 'mxxiommvb19w38a',
+  interactions: 'mp8j99s1vy0o89j',
+};
+
+const STANDARD_PROVINCES = [
+  'DKI JAKARTA', 'JAWA BARAT', 'BANTEN', 'JAWA TENGAH', 'DI YOGYAKARTA', 'JAWA TIMUR', 'BALI',
+  'SUMATERA UTARA', 'SUMATERA BARAT', 'SUMATERA SELATAN', 'KEPULAUAN RIAU', 'RIAU', 'JAMBI',
+  'BENGKULU', 'LAMPUNG', 'KEPULAUAN BANGKA BELITUNG', 'ACEH',
+  'KALIMANTAN BARAT', 'KALIMANTAN TENGAH', 'KALIMANTAN SELATAN', 'KALIMANTAN TIMUR', 'KALIMANTAN UTARA',
+  'SULAWESI UTARA', 'SULAWESI TENGAH', 'SULAWESI SELATAN', 'SULAWESI TENGGARA', 'SULAWESI BARAT', 'GORONTALO',
+  'NUSA TENGGARA BARAT', 'NUSA TENGGARA TIMUR', 'MALUKU UTARA', 'MALUKU',
+  'PAPUA BARAT DAYA', 'PAPUA BARAT', 'PAPUA SELATAN', 'PAPUA TENGAH', 'PAPUA PEGUNUNGAN', 'PAPUA',
+];
+
+function getCfg() {
+  return {
+    baseUrl: (
+      process.env.VITE_NOCODB_URL ||
+      process.env.NOCODB_URL ||
+      DEFAULT_NOCODB_URL
+    ).replace(/\/$/, ''),
+    token:
+      process.env.VITE_NOCODB_TOKEN ||
+      process.env.NOCODB_TOKEN ||
+      DEFAULT_NOCODB_TOKEN,
+    crmApiKey: process.env.VITE_CRM_API_KEY || process.env.CRM_API_KEY || '',
+  };
+}
+
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (digits.length < 9 || digits.length > 15) return '';
+  if (digits.startsWith('6208')) return '628' + digits.slice(4);
+  if (digits.startsWith('08')) return '628' + digits.slice(2);
+  if (digits.startsWith('8')) return '62' + digits;
+  if (digits.startsWith('62')) return digits;
+  return '';
+}
+
+function normalizeProvince(raw) {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  for (const std of STANDARD_PROVINCES) {
+    if (cleaned === std || cleaned.includes(std)) return std;
+  }
+  return cleaned.replace(/,/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+function toWibDate(rawVal) {
+  let ms = NaN;
+  if (typeof rawVal === 'number') {
+    ms = rawVal > 1e12 ? rawVal : rawVal * 1000;
+  } else if (rawVal) {
+    const num = Number(rawVal);
+    if (!isNaN(num) && num > 1e9) {
+      ms = num > 1e12 ? num : num * 1000;
+    } else {
+      ms = Date.parse(String(rawVal));
+    }
+  }
+  if (isNaN(ms)) ms = Date.now();
+  return {
+    iso: new Date(ms).toISOString(),
+    dateStr: new Date(ms + 7 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    ms,
+  };
+}
+
+function parseFragranceMeta(sku, name) {
+  const text = `${sku || ''} ${name || ''}`.toUpperCase();
+  let sizeMl = 0;
+  const mlMatch =
+    text.match(/(\d{1,3})\s*ML\b/) ||
+    text.match(/-(100|60|50|35|30|15|10|5)-/);
+  if (mlMatch) sizeMl = parseInt(mlMatch[1], 10) || 0;
+
+  let scentFamily = 'Signature Blend';
+  if (/RDIF|DIFFUSER/.test(text)) scentFamily = 'Home Fragrance';
+  else if (/925|ARI/.test(text)) scentFamily = 'Fresh & Aromatic';
+  else if (/DOMW|STAY|CRUSH|FLORAL/.test(text)) scentFamily = 'Floral & Powdery';
+  else if (/DOM|ELITE|WOODY/.test(text)) scentFamily = 'Woody & Masculine';
+  else if (/SIDE|HRNY|H12NY|SWEET/.test(text)) scentFamily = 'Sweet & Sensual';
+  else if (/PRO-PLAYER|PRO\b|SPORT/.test(text)) scentFamily = 'Fresh & Sporty';
+  else if (/505|TKYO|TOKYO|WG|PLCE|PLACE/.test(text)) scentFamily = 'Warm & Oriental';
+
+  return { sizeMl, scentFamily };
+}
+
+function estimateRefillDate(orderMs, items) {
+  let maxDays = 50;
+  let totalPerfumeBottles = 0;
+  for (const it of items) {
+    const qty = Math.max(1, it.Qty || 1);
+    const ml = it.SizeMl || 35;
+    let base = 50;
+    if (ml <= 10) base = 15;
+    else if (ml <= 35) base = 45;
+    else if (ml <= 50) base = 65;
+    else if (ml <= 60) base = 75;
+    else base = 110;
+    if (base > maxDays) maxDays = base;
+    totalPerfumeBottles += qty;
+  }
+  const extraFactor = totalPerfumeBottles > 1 ? Math.min(2.2, 1 + (totalPerfumeBottles - 1) * 0.45) : 1;
+  const days = Math.round(maxDays * extraFactor);
+  const refillMs = orderMs + days * 24 * 60 * 60 * 1000;
+  return new Date(refillMs + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function computeRfmProfile({ totalOrder, totalBelanjaRp, lastOrderDate, favoriteProduct, scentFamily }) {
+  const nowMs = Date.now();
+  const parsedLast = Date.parse(lastOrderDate || '');
+  const recencyDays = isNaN(parsedLast)
+    ? 365
+    : Math.max(0, Math.floor((nowMs - parsedLast) / (24 * 60 * 60 * 1000)));
+  const freq = Math.max(0, Number(totalOrder) || 0);
+  const monetary = Math.max(0, Number(totalBelanjaRp) || 0);
+  const aov = freq > 0 ? Math.round(monetary / freq) : 0;
+
+  const rScore =
+    recencyDays <= 30 ? 5 : recencyDays <= 60 ? 4 : recencyDays <= 120 ? 3 : recencyDays <= 240 ? 2 : 1;
+  const fScore = freq >= 5 ? 5 : freq >= 3 ? 4 : freq === 2 ? 3 : freq === 1 ? 2 : 1;
+  const mScore =
+    monetary >= 3000000 ? 5 : monetary >= 1500000 ? 4 : monetary >= 600000 ? 3 : monetary >= 250000 ? 2 : 1;
+  const healthScore = Math.round(((rScore * 0.4 + fScore * 0.3 + mScore * 0.3) / 5) * 100);
+
+  let segment = 'Hibernating';
+  let segmentBadge = 'amber';
+  let nextBestAction = 'Kirim promo Welcome Back + subsidi ongkir untuk reaktivasi belanja.';
+
+  if (monetary >= 3000000 || (freq >= 3 && recencyDays <= 60)) {
+    segment = 'Champions';
+    segmentBadge = 'emerald';
+    nextBestAction = 'Berikan layanan VIP Concierge CS Tri & akses prioritas bundling edisi terbatas.';
+  } else if (freq >= 2 && recencyDays <= 120) {
+    segment = 'Loyal Enthusiasts';
+    segmentBadge = 'sky';
+    nextBestAction = `Tawarkan cross-selling varian pelengkap dari keluarga aroma ${scentFamily || 'favoritnya'}.`;
+  } else if (freq === 1 && recencyDays <= 60) {
+    segment = 'New Buyers';
+    segmentBadge = 'teal';
+    nextBestAction = 'Kirim edukasi pemakaian parfum & voucher repeat order khusus sebelum hari ke-45.';
+  } else if (freq >= 2 && recencyDays > 120 && recencyDays <= 270) {
+    segment = 'At-Risk';
+    segmentBadge = 'rose';
+    nextBestAction = `Segera kirim pengingat isi ulang personal untuk varian ${favoriteProduct || 'favoritnya'} sebelum churn.`;
+  } else if (recencyDays > 365) {
+    segment = 'Churned';
+    segmentBadge = 'slate';
+    nextBestAction = 'Masukkan ke audiens Flash Sale musiman berbiaya rendah untuk aktivasi ulang.';
+  }
+
+  return {
+    recencyDays,
+    frequency: freq,
+    monetary,
+    aov,
+    rScore,
+    fScore,
+    mScore,
+    healthScore,
+    segment,
+    segmentBadge,
+    nextBestAction,
+  };
+}
+
+async function fetchJson(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    const txt = await r.text();
+    throw new Error(`HTTP ${r.status}: ${txt.slice(0, 180)}`);
+  }
+  return r.json();
+}
+
+async function handleOverview(cfg, headers) {
+  const base = `${cfg.baseUrl}/api/v2/tables`;
+  const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const plus14Wib = new Date(Date.now() + (14 * 24 + 7) * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const minus14Wib = new Date(Date.now() + (-14 * 24 + 7) * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const refillWhere = encodeURIComponent(
+    `(PredictedRefillDate,ge,${minus14Wib})~and(PredictedRefillDate,le,${plus14Wib})`
+  );
+
+  const [custRes, ordRes, itemRes, idRes, intRes, refillRes] = await Promise.all([
+    fetchJson(`${base}/${TABLE_IDS.customers}/records?limit=1&fields=Id`, { headers }),
+    fetchJson(`${base}/${TABLE_IDS.orders}/records?limit=1&fields=Id`, { headers }),
+    fetchJson(`${base}/${TABLE_IDS.items}/records?limit=1&fields=Id`, { headers }),
+    fetchJson(`${base}/${TABLE_IDS.identities}/records?limit=1&fields=Id`, { headers }),
+    fetchJson(`${base}/${TABLE_IDS.interactions}/records?limit=1&fields=Id`, { headers }),
+    fetchJson(
+      `${base}/${TABLE_IDS.orders}/records?limit=12&sort=-OrderDate&where=${refillWhere}&fields=OrderId,OneId,CustomerPhone,CustomerName,OrderDate,TotalAmountRp,ItemsSummary,PredictedRefillDate,ShippingProvince`,
+      { headers }
+    ),
+  ]);
+
+  return {
+    ok: true,
+    todayWib,
+    tables: TABLE_IDS,
+    counts: {
+      goldenRecords: Number(custRes?.pageInfo?.totalRows || 0),
+      itemizedOrders: Number(ordRes?.pageInfo?.totalRows || 0),
+      skuOrderItems: Number(itemRes?.pageInfo?.totalRows || 0),
+      resolvedIdentities: Number(idRes?.pageInfo?.totalRows || 0),
+      interactionsLogged: Number(intRes?.pageInfo?.totalRows || 0),
+      refillRadarCount: Number(refillRes?.pageInfo?.totalRows || 0),
+    },
+    refillRadarSample: refillRes?.list || [],
+  };
+}
+
+async function handleProfile(cfg, headers, rawPhone) {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) {
+    return { statusCode: 400, body: { ok: false, error: 'Nomor WhatsApp tidak valid.' } };
+  }
+
+  const base = `${cfg.baseUrl}/api/v2/tables`;
+  const oneId = `SCP-${phone}`;
+
+  const [custRes, ordRes, itemRes, idRes, intRes] = await Promise.all([
+    fetchJson(
+      `${base}/${TABLE_IDS.customers}/records?limit=1&where=${encodeURIComponent(`(Kontak WhatsApp,eq,${phone})`)}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.orders}/records?limit=50&sort=-OrderDate&where=${encodeURIComponent(`(CustomerPhone,eq,${phone})`)}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.items}/records?limit=100&sort=-OrderDate&where=${encodeURIComponent(`(CustomerPhone,eq,${phone})`)}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.identities}/records?limit=25&where=${encodeURIComponent(`(PrimaryPhone,eq,${phone})`)}`,
+      { headers }
+    ),
+    fetchJson(
+      `${base}/${TABLE_IDS.interactions}/records?limit=30&sort=-OccurredAt&where=${encodeURIComponent(`(CustomerPhone,eq,${phone})`)}`,
+      { headers }
+    ),
+  ]);
+
+  const master = (custRes?.list || [])[0] || null;
+  const orders = ordRes?.list || [];
+  const items = itemRes?.list || [];
+  const identities = idRes?.list || [];
+  const interactions = intRes?.list || [];
+
+  // Derive channels from master + itemized orders
+  const channelSet = new Set();
+  String(master?.['Sumber Marketplace'] || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((c) => channelSet.add(c));
+  orders.forEach((o) => {
+    if (o.Channel) channelSet.add(String(o.Channel).trim());
+  });
+
+  // Derive fragrance affinity & predicted refill date
+  const familyCounts = new Map();
+  items.forEach((it) => {
+    const fam = it.ScentFamily || 'Signature Blend';
+    familyCounts.set(fam, (familyCounts.get(fam) || 0) + Math.max(1, Number(it.Qty) || 1));
+  });
+  let topScentFamily = '';
+  let topFamQty = 0;
+  for (const [fam, qty] of familyCounts.entries()) {
+    if (qty > topFamQty) {
+      topFamQty = qty;
+      topScentFamily = fam;
+    }
+  }
+  if (!topScentFamily && master?.['Produk Favorit']) {
+    topScentFamily = parseFragranceMeta(master['Produk Favorit'], master['Produk Favorit']).scentFamily;
+  }
+
+  const totalOrder = Number(master?.['Total Order'] || orders.length || 0);
+  const totalQty = Number(master?.['Total Qty'] || 0);
+  const totalBelanjaRp = Number(master?.['Total Belanja Rp'] || 0);
+  const lastOrderDate =
+    orders[0]?.OrderDate || String(master?.['Terakhir Belanja'] || '').trim();
+  const firstOrderDate =
+    String(master?.['Order Pertama'] || '').trim() ||
+    (orders.length > 0 ? orders[orders.length - 1].OrderDate : '');
+
+  const predictedRefillDate =
+    orders[0]?.PredictedRefillDate ||
+    (lastOrderDate && !isNaN(Date.parse(lastOrderDate))
+      ? estimateRefillDate(Date.parse(lastOrderDate), [{ Qty: 1, SizeMl: 35 }])
+      : '');
+
+  const rfm = computeRfmProfile({
+    totalOrder,
+    totalBelanjaRp,
+    lastOrderDate,
+    favoriteProduct: master?.['Produk Favorit'] || items[0]?.ProductName || '',
+    scentFamily: topScentFamily,
+  });
+
+  // Synthesize identity graph nodes (stored + derived from master channels)
+  const identityNodes = [...identities];
+  const existingTypes = new Set(identityNodes.map((n) => `${n.IdentityType}:${n.IdentityValue}`));
+  if (!existingTypes.has(`WHATSAPP:${phone}`)) {
+    identityNodes.unshift({
+      IdentityKey: `WHATSAPP:${phone}`,
+      OneId: oneId,
+      PrimaryPhone: phone,
+      IdentityType: 'WHATSAPP',
+      IdentityValue: phone,
+      DisplayName: master?.['Nama Customer'] || orders[0]?.CustomerName || phone,
+      ConfidenceScore: 100,
+      FirstSeenAt: firstOrderDate,
+      LastSeenAt: lastOrderDate,
+    });
+  }
+  for (const ch of channelSet) {
+    const t = ch.toUpperCase().replace(/\s+/g, '_');
+    const k = `${t}:${phone}`;
+    if (!existingTypes.has(k)) {
+      identityNodes.push({
+        IdentityKey: k,
+        OneId: oneId,
+        PrimaryPhone: phone,
+        IdentityType: t,
+        IdentityValue: ch,
+        DisplayName: master?.['Nama Customer'] || phone,
+        ConfidenceScore: 95,
+        FirstSeenAt: firstOrderDate,
+        LastSeenAt: lastOrderDate,
+      });
+    }
+  }
+
+  return {
+    statusCode: 200,
+    body: {
+      ok: true,
+      profile: {
+        oneId,
+        phone,
+        name: String(master?.['Nama Customer'] || orders[0]?.CustomerName || `Customer ${phone.slice(-4)}`).trim(),
+        province: String(master?.['Provinsi'] || orders[0]?.ShippingProvince || '').trim(),
+        city: String(orders[0]?.ShippingCity || '').trim(),
+        activeYears: String(master?.['Tahun Aktif'] || '').trim(),
+        firstOrderDate,
+        lastOrderDate,
+        totalOrder,
+        totalQty,
+        totalBelanjaRp,
+        favoriteProduct: String(master?.['Produk Favorit'] || items[0]?.ProductName || '').trim(),
+        topScentFamily: topScentFamily || 'Signature Blend',
+        scentBreakdown: Array.from(familyCounts.entries())
+          .map(([family, qty]) => ({ family, qty }))
+          .sort((a, b) => b.qty - a.qty),
+        channels: Array.from(channelSet),
+        predictedRefillDate,
+        rfm,
+        identities: identityNodes,
+        orders,
+        items,
+        interactions,
+      },
+    },
+  };
+}
+
+async function handleIncrementalSync(cfg, headers) {
+  if (!cfg.crmApiKey) {
+    return { statusCode: 500, body: { ok: false, error: 'VITE_CRM_API_KEY belum dikonfigurasi.' } };
+  }
+  const base = `${cfg.baseUrl}/api/v2/tables`;
+
+  // Fetch latest WA Commerce orders & most recent 1000 CDP OrderIds for fast delta check
+  const [waJson, ordJson] = await Promise.all([
+    fetchJson('https://dashboard.wacommerce.id/api/public/v1/orders', {
+      headers: { Authorization: `Bearer ${cfg.crmApiKey}`, Accept: 'application/json' },
+    }),
+    fetchJson(
+      `${base}/${TABLE_IDS.orders}/records?limit=1000&sort=-Id&fields=OrderId`,
+      { headers }
+    ),
+  ]);
+
+  const existingIds = new Set((ordJson?.list || []).map((r) => String(r.OrderId || '')));
+  const allOrders = Array.isArray(waJson?.data) ? waJson.data : [];
+  const newPaid = allOrders.filter(
+    (o) =>
+      o &&
+      o.id &&
+      String(o.payment?.status || '').toUpperCase() === 'PAID' &&
+      !existingIds.has(String(o.id).trim())
+  );
+
+  // Double-check against NocoDB in case > 1000 orders exist
+  const toProcess = [];
+  if (newPaid.length > 0 && newPaid.length <= 200) {
+    for (let i = 0; i < newPaid.length; i += 40) {
+      const chunk = newPaid.slice(i, i + 40);
+      const ids = chunk.map((o) => String(o.id).trim()).join(',');
+      const chk = await fetchJson(
+        `${base}/${TABLE_IDS.orders}/records?limit=100&where=${encodeURIComponent(`(OrderId,in,${ids})`)}&fields=OrderId`,
+        { headers }
+      );
+      const found = new Set((chk?.list || []).map((r) => String(r.OrderId || '')));
+      for (const o of chunk) {
+        if (!found.has(String(o.id).trim())) toProcess.push(o);
+      }
+    }
+  }
+
+  const orderRows = [];
+  const itemRows = [];
+
+  for (const o of toProcess.slice(0, 60)) {
+    const orderId = String(o.id).trim();
+    const phone = normalizePhone(o.customer?.phone || o.shipping?.phone || o.waId);
+    if (!phone) continue;
+    const oneId = `SCP-${phone}`;
+    const customerName =
+      String(o.customer?.name || o.shipping?.fullName || '').trim().slice(0, 120) ||
+      `Customer ${phone.slice(-4)}`;
+    const dt = toWibDate(o.payment?.paidAt || o.createdAt);
+    const prov = normalizeProvince(o.shipping?.province);
+    const city = String(o.shipping?.city || '').trim().slice(0, 80);
+    const totalRp = Math.max(0, Math.round(Number(o.summary?.totalPayment || 0)));
+    const discountRp = Math.max(0, Math.round(Number(o.summary?.discount || 0)));
+    const handledBy = String(o.handledBy?.name || '').trim().slice(0, 60);
+    const campaignName = String(
+      o.attribution?.campaignName || o.attribution?.source || o.source || ''
+    ).trim().slice(0, 100);
+
+    const rawItems = Array.isArray(o.items) ? o.items : [];
+    const parsedItems = [];
+    let totalQty = 0;
+
+    rawItems.forEach((it, idx) => {
+      const qty = Math.max(1, parseInt(String(it?.quantity || 1), 10) || 1);
+      totalQty += qty;
+      const sku = String(it?.sku || '').trim().slice(0, 80);
+      const prodName = String(it?.name || sku || 'Scentplus Product').trim().slice(0, 140);
+      const unitPrice = Math.max(0, Math.round(Number(it?.unitPrice ?? it?.price ?? 0)));
+      const { sizeMl, scentFamily } = parseFragranceMeta(sku, prodName);
+      const row = {
+        ItemKey: `${orderId}#${idx + 1}`,
+        OrderId: orderId,
+        OneId: oneId,
+        CustomerPhone: phone,
+        OrderDate: dt.dateStr,
+        Channel: 'WA Commerce',
+        SkuCode: sku,
+        ProductName: prodName,
+        SizeMl: sizeMl,
+        ScentFamily: scentFamily,
+        Qty: qty,
+        UnitPriceRp: unitPrice,
+        SubtotalRp: unitPrice * qty,
+      };
+      parsedItems.push(row);
+      itemRows.push(row);
+    });
+
+    if (totalQty === 0) totalQty = 1;
+    orderRows.push({
+      OrderId: orderId,
+      OneId: oneId,
+      CustomerPhone: phone,
+      CustomerName: customerName,
+      Channel: 'WA Commerce',
+      OrderDate: dt.dateStr,
+      OrderTimestamp: dt.iso,
+      TotalAmountRp: totalRp,
+      DiscountRp: discountRp,
+      TotalQty: totalQty,
+      PaymentStatus: 'PAID',
+      ShippingProvince: prov,
+      ShippingCity: city,
+      ItemsSummary: parsedItems.map((it) => `${it.Qty}x ${it.ProductName || it.SkuCode}`).join(', ').slice(0, 500),
+      HandledBy: handledBy,
+      CampaignName: campaignName,
+      PredictedRefillDate: estimateRefillDate(dt.ms, parsedItems),
+    });
+  }
+
+  if (orderRows.length > 0) {
+    await fetchJson(`${base}/${TABLE_IDS.orders}/records`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(orderRows),
+    });
+  }
+  if (itemRows.length > 0) {
+    await fetchJson(`${base}/${TABLE_IDS.items}/records`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(itemRows),
+    });
+  }
+
+  return {
+    statusCode: 200,
+    body: {
+      ok: true,
+      syncedOrders: orderRows.length,
+      syncedItems: itemRows.length,
+      syncedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+
+  try {
+    const cfg = getCfg();
+    const headers = {
+      'xc-token': cfg.token,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    };
+    const urlObj = new URL(req.url, 'http://localhost');
+    const action = (urlObj.searchParams.get('action') || 'overview').trim().toLowerCase();
+
+    if (action === 'overview') {
+      const data = await handleOverview(cfg, headers);
+      res.statusCode = 200;
+      return res.end(JSON.stringify(data));
+    }
+
+    if (action === 'profile') {
+      const phone = urlObj.searchParams.get('phone') || '';
+      const result = await handleProfile(cfg, headers, phone);
+      res.statusCode = result.statusCode;
+      return res.end(JSON.stringify(result.body));
+    }
+
+    if (action === 'sync') {
+      const result = await handleIncrementalSync(cfg, headers);
+      res.statusCode = result.statusCode;
+      return res.end(JSON.stringify(result.body));
+    }
+
+    res.statusCode = 400;
+    return res.end(JSON.stringify({ ok: false, error: `Unknown CDP action: ${action}` }));
+  } catch (err) {
+    res.statusCode = 502;
+    return res.end(
+      JSON.stringify({
+        ok: false,
+        error: err && err.message ? err.message : 'Failed executing CDP request',
+      })
+    );
+  }
+}

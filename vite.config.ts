@@ -178,6 +178,7 @@ export default defineConfig({
         });
 
         const wahaRoutes = [
+          ['/api/cdp', './api/cdp/index.js'],
           ['/api/waha/session', './api/waha/session.js'],
           ['/api/waha/chats', './api/waha/chats.js'],
           ['/api/waha/messages', './api/waha/messages.js'],

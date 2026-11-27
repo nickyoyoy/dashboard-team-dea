@@ -21,6 +21,9 @@ import {
   CloudDownload,
   CheckCircle2,
   X,
+  Fingerprint,
+  Layers,
+  CalendarClock,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -38,6 +41,12 @@ import {
   getSpendTierBadge,
   buildWaDraftMessage,
 } from '../services/marketplaceService';
+import {
+  CdpOverviewResponse,
+  fetchCdpOverview,
+  triggerCdpSync,
+} from '../services/cdpService';
+import { Customer360Drawer } from './Customer360Drawer';
 import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatNumber, formatDateWIB } from '../utils/formatters';
 
@@ -81,6 +90,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     text: string;
   } | null>(null);
 
+  // CDP Sprint 1 Foundation & Customer 360° Drawer state
+  const [cdpOverview, setCdpOverview] = useState<CdpOverviewResponse | null>(null);
+  const [showRefillRadar, setShowRefillRadar] = useState<boolean>(false);
+  const [selected360, setSelected360] = useState<{ phone: string; name: string } | null>(null);
+
   const liveTotalCustomers =
     syncStatus?.liveTotals?.totalCustomers || MASTER_DB_STATS.totalUniqueCustomers;
   const liveActive2026 =
@@ -88,8 +102,12 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
 
   const loadSyncStatus = useCallback(async () => {
     try {
-      const st = await fetchWacommerceSyncStatus();
+      const [st, cdp] = await Promise.all([
+        fetchWacommerceSyncStatus().catch(() => null),
+        fetchCdpOverview().catch(() => null),
+      ]);
       if (st?.ok) setSyncStatus(st);
+      if (cdp?.ok) setCdpOverview(cdp);
     } catch {
       // Non-fatal background check
     }
@@ -103,7 +121,15 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     setIsSyncingWa(true);
     setSyncNotice(null);
     try {
-      const res = await triggerWacommercePaidSync();
+      const [res] = await Promise.all([
+        triggerWacommercePaidSync(),
+        triggerCdpSync().catch(() => null),
+      ]);
+      fetchCdpOverview()
+        .then((cdp) => {
+          if (cdp?.ok) setCdpOverview(cdp);
+        })
+        .catch(() => {});
       const newOrders = Number(res.newOrders || 0);
       const newCust = Number(res.newCustomers || 0);
       const updCust = Number(res.updatedCustomers || 0);
@@ -422,6 +448,97 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Enterprise CDP Sprint 1 Foundation Bar */}
+      {cdpOverview && (
+        <div className="bg-gradient-to-r from-emerald-50/90 via-white to-amber-50/60 rounded-2xl border border-emerald-200/80 p-3.5 shadow-2xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#127a60] text-white text-3xs font-bold tracking-wide">
+                <Fingerprint className="w-3 h-3" />
+                <span>CDP SPRINT 1 · LIVE</span>
+              </span>
+              <span className="text-xs font-bold text-slate-900">
+                Relational OneID &amp; Itemized Transaction Engine
+              </span>
+              <span className="text-3xs text-slate-500">
+                (Klik nama customer atau tombol <strong>360°</strong> untuk profil lengkap &amp; RFM)
+              </span>
+            </div>
+
+            {cdpOverview.counts.refillRadarCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowRefillRadar((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-2xs font-semibold border transition ${
+                  showRefillRadar
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+                }`}
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>
+                  Refill Radar (±14 hr): {formatNumber(cdpOverview.counts.refillRadarCount)} order
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
+              <div className="text-3xs text-slate-500 font-medium">OneID Golden Records</div>
+              <div className="text-sm font-bold font-mono text-slate-900">
+                {formatNumber(cdpOverview.counts.goldenRecords)}
+              </div>
+            </div>
+            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
+              <div className="text-3xs text-slate-500 font-medium">Itemized Orders (CDP)</div>
+              <div className="text-sm font-bold font-mono text-[#127a60]">
+                {formatNumber(cdpOverview.counts.itemizedOrders)}
+              </div>
+            </div>
+            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
+              <div className="text-3xs text-slate-500 font-medium">SKU &amp; Scent Items</div>
+              <div className="text-sm font-bold font-mono text-sky-700 flex items-center gap-1">
+                <Layers className="w-3.5 h-3.5" />
+                <span>{formatNumber(cdpOverview.counts.skuOrderItems)}</span>
+              </div>
+            </div>
+            <div className="bg-white/90 rounded-xl px-3 py-2 border border-slate-200/70">
+              <div className="text-3xs text-slate-500 font-medium">Resolved Identities</div>
+              <div className="text-sm font-bold font-mono text-amber-700">
+                {formatNumber(cdpOverview.counts.resolvedIdentities)}
+              </div>
+            </div>
+          </div>
+
+          {showRefillRadar && cdpOverview.refillRadarSample.length > 0 && (
+            <div className="pt-2 border-t border-emerald-200/60 space-y-1.5">
+              <div className="text-3xs font-bold text-amber-900 uppercase tracking-wide">
+                Prioritas Prediksi Habis Parfum (±14 Hari dari Hari Ini · Klik untuk 360°):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {cdpOverview.refillRadarSample.map((rf) => (
+                  <button
+                    key={rf.OrderId}
+                    type="button"
+                    onClick={() =>
+                      setSelected360({ phone: rf.CustomerPhone, name: rf.CustomerName })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200/80 text-3xs text-slate-800 transition"
+                    title={`${rf.ItemsSummary} · Est. Refill: ${rf.PredictedRefillDate}`}
+                  >
+                    <span className="font-semibold">{rf.CustomerName}</span>
+                    <span className="font-mono text-amber-700">
+                      {formatDateWIB(rf.PredictedRefillDate)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -806,9 +923,14 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                         />
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-slate-900 truncate max-w-[180px]">
+                        <button
+                          type="button"
+                          onClick={() => setSelected360({ phone: rec.kontak, name: rec.nama })}
+                          className="font-semibold text-slate-900 hover:text-[#127a60] hover:underline text-left truncate max-w-[180px] block transition"
+                          title="Buka Profil Customer 360° (OneID, RFM, Riwayat Item & Refill)"
+                        >
                           {rec.nama}
-                        </div>
+                        </button>
                         <div className="flex items-center gap-1.5 text-2xs text-slate-500 font-mono mt-0.5">
                           <span>{rec.kontak}</span>
                           <button
@@ -886,22 +1008,33 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenInLiveChat?.({
-                              waId: rec.kontak,
-                              name: rec.nama,
-                              draftMessage: buildWaDraftMessage(rec),
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200/80 text-2xs font-semibold transition"
-                          title="Buka percakapan customer ini langsung di Live Chats & Inbox"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          <span>Live Chat</span>
-                        </button>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelected360({ phone: rec.kontak, name: rec.nama })}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-800 text-slate-700 hover:text-white border border-slate-200 text-2xs font-semibold transition"
+                            title="Lihat Profil Customer 360° (OneID, RFM & Riwayat Detail)"
+                          >
+                            <Fingerprint className="w-3 h-3" />
+                            <span>360°</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenInLiveChat?.({
+                                waId: rec.kontak,
+                                name: rec.nama,
+                                draftMessage: buildWaDraftMessage(rec),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200/80 text-2xs font-semibold transition"
+                            title="Buka percakapan customer ini langsung di Live Chats & Inbox"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>Live Chat</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -948,6 +1081,13 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           </div>
         </div>
       </div>
+      {/* Customer 360° Unified CDP Drawer */}
+      <Customer360Drawer
+        phone={selected360?.phone || null}
+        fallbackName={selected360?.name}
+        onClose={() => setSelected360(null)}
+        onOpenInLiveChat={onOpenInLiveChat}
+      />
     </div>
   );
 };
