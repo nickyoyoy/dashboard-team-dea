@@ -1,0 +1,383 @@
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  Fingerprint,
+  Sparkles,
+  ShoppingBag,
+  CalendarClock,
+  MapPin,
+  MessageCircle,
+  Layers,
+  Award,
+  Package,
+  UserCheck,
+  AlertCircle,
+  Link2,
+} from 'lucide-react';
+import { CdpCustomer360Profile, fetchCdpProfile } from '../services/cdpService';
+import { LiveChatIntent } from '../types';
+import { formatCurrencyIDR, formatDateWIB, formatNumber } from '../utils/formatters';
+
+interface Customer360DrawerProps {
+  phone: string | null;
+  fallbackName?: string;
+  onClose: () => void;
+  onOpenInLiveChat?: (intent: LiveChatIntent) => void;
+}
+
+function getSegmentBadgeClass(tone: string): string {
+  switch (tone) {
+    case 'emerald':
+      return 'bg-emerald-50 text-emerald-800 border-emerald-300';
+    case 'sky':
+      return 'bg-sky-50 text-sky-800 border-sky-300';
+    case 'teal':
+      return 'bg-teal-50 text-teal-800 border-teal-300';
+    case 'rose':
+      return 'bg-rose-50 text-rose-800 border-rose-300';
+    case 'amber':
+      return 'bg-amber-50 text-amber-800 border-amber-300';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-300';
+  }
+}
+
+export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
+  phone,
+  fallbackName,
+  onClose,
+  onOpenInLiveChat,
+}) => {
+  const [profile, setProfile] = useState<CdpCustomer360Profile | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!phone) {
+      setProfile(null);
+      return;
+    }
+    const controller = new AbortController();
+    setIsLoading(true);
+    setErrorMsg(null);
+    fetchCdpProfile(phone, controller.signal)
+      .then((p) => setProfile(p))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat profil CDP 360°');
+      })
+      .finally(() => setIsLoading(false));
+
+    return () => controller.abort();
+  }, [phone]);
+
+  if (!phone) return null;
+
+  const itemsByOrder = new Map<string, CdpCustomer360Profile['items']>();
+  if (profile) {
+    for (const it of profile.items) {
+      const arr = itemsByOrder.get(it.OrderId) || [];
+      arr.push(it);
+      itemsByOrder.set(it.OrderId, arr);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]">
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <aside className="relative z-10 w-full max-w-2xl bg-slate-50 h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden">
+        {/* Top Header */}
+        <div className="bg-white border-b border-slate-200 px-5 py-4 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-mono font-bold">
+                <Fingerprint className="w-3 h-3" />
+                <span>{profile?.oneId || `SCP-${phone}`}</span>
+              </span>
+              {profile && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-3xs font-bold ${getSegmentBadgeClass(
+                    profile.rfm.segmentBadge
+                  )}`}
+                >
+                  <Award className="w-3 h-3" />
+                  <span>RFM: {profile.rfm.segment}</span>
+                </span>
+              )}
+              <span className="text-3xs px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold">
+                CDP 360° View
+              </span>
+            </div>
+            <h3 className="text-base font-bold text-slate-900 mt-1.5 truncate">
+              {profile?.name || fallbackName || phone}
+            </h3>
+            <div className="flex flex-wrap items-center gap-3 text-2xs text-slate-500 mt-0.5">
+              <span className="font-mono">{profile?.phone || phone}</span>
+              {(profile?.city || profile?.province) && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-slate-400" />
+                  {[profile.city, profile.province].filter(Boolean).join(', ')}
+                </span>
+              )}
+              {profile?.activeYears && <span>Aktif: {profile.activeYears}</span>}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition shrink-0"
+            aria-label="Tutup Customer 360°"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {isLoading ? (
+            <div className="space-y-3 animate-pulse">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-20 bg-white rounded-xl border border-slate-200" />
+                ))}
+              </div>
+              <div className="h-24 bg-white rounded-xl border border-slate-200" />
+              <div className="h-44 bg-white rounded-xl border border-slate-200" />
+            </div>
+          ) : errorMsg ? (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          ) : profile ? (
+            <>
+              {/* KPI Metrics Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                  <div className="text-3xs text-slate-500 font-medium">Lifetime Value (CLV)</div>
+                  <div className="text-sm font-bold text-slate-900 font-mono mt-1">
+                    {formatCurrencyIDR(profile.totalBelanjaRp)}
+                  </div>
+                  <div className="text-3xs text-slate-400 mt-0.5">
+                    AOV: {formatCurrencyIDR(profile.rfm.aov)}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                  <div className="text-3xs text-slate-500 font-medium">Frekuensi &amp; Recency</div>
+                  <div className="text-sm font-bold text-slate-900 font-mono mt-1">
+                    {formatNumber(profile.totalOrder)}x Order
+                  </div>
+                  <div className="text-3xs text-slate-400 mt-0.5">
+                    {profile.rfm.recencyDays} hari sejak order terakhir
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                  <div className="text-3xs text-slate-500 font-medium">Customer Health</div>
+                  <div className="text-sm font-bold text-[#127a60] font-mono mt-1">
+                    {profile.rfm.healthScore} / 100
+                  </div>
+                  <div className="text-3xs text-slate-400 mt-0.5">
+                    R:{profile.rfm.rScore} · F:{profile.rfm.fScore} · M:{profile.rfm.mScore}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                  <div className="text-3xs text-slate-500 font-medium">Prediksi Isi Ulang</div>
+                  <div className="text-sm font-bold text-amber-700 font-mono mt-1">
+                    {profile.predictedRefillDate ? formatDateWIB(profile.predictedRefillDate) : '-'}
+                  </div>
+                  <div className="text-3xs text-slate-400 mt-0.5 truncate">
+                    {profile.topScentFamily}
+                  </div>
+                </div>
+              </div>
+
+              {/* Next-Best-Action Playbook */}
+              <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-2xs font-bold text-emerald-950">
+                    <Sparkles className="w-3.5 h-3.5 text-[#127a60]" />
+                    <span>Next-Best-Action (Rekomendasi CDP)</span>
+                  </div>
+                  <p className="text-xs text-emerald-900 leading-relaxed">
+                    {profile.rfm.nextBestAction}
+                  </p>
+                </div>
+                {onOpenInLiveChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstName = profile.name.split(' ')[0] || 'Kak';
+                      onOpenInLiveChat({
+                        waId: profile.phone,
+                        name: profile.name,
+                        draftMessage: `Halo Kak ${firstName} 👋\n\nTerima kasih sudah menjadi pelanggan setia Scentplus! Kami lihat Kakak suka aroma *${profile.topScentFamily}* (${profile.favoriteProduct || 'koleksi Scentplus'}). Khusus minggu ini ada penawaran spesial repeat order untuk Kakak. Mau aku spill detailnya, Kak? ✨`,
+                      });
+                      onClose();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-2xs font-semibold shrink-0 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Follow Up di Live Chat</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Identity Graph & Fragrance Affinity */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center gap-1.5 text-2xs font-bold text-slate-800">
+                    <Link2 className="w-3.5 h-3.5 text-[#127a60]" />
+                    <span>Identity Graph (OneID)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {profile.identities.map((idn) => (
+                      <span
+                        key={idn.IdentityKey}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-3xs font-medium text-slate-700"
+                        title={`Confidence: ${idn.ConfidenceScore}%`}
+                      >
+                        <span className="font-bold text-[#127a60]">{idn.IdentityType}</span>
+                        <span className="font-mono text-slate-600">{idn.IdentityValue}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-3.5 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center gap-1.5 text-2xs font-bold text-slate-800">
+                    <Layers className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Preferensi Aroma &amp; Produk</span>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-900 truncate">
+                    {profile.favoriteProduct || '-'}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {profile.scentBreakdown.length > 0 ? (
+                      profile.scentBreakdown.map((sc) => (
+                        <span
+                          key={sc.family}
+                          className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-3xs font-semibold"
+                        >
+                          {sc.family} ({sc.qty})
+                        </span>
+                      ))
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-3xs font-semibold">
+                        {profile.topScentFamily}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Itemized Order Timeline */}
+              <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <ShoppingBag className="w-4 h-4 text-[#127a60]" />
+                    <span>Riwayat Transaksi Detail ({profile.orders.length} Invoice CDP)</span>
+                  </div>
+                  <span className="text-3xs text-slate-500 font-mono">
+                    {profile.items.length} SKU tercatat
+                  </span>
+                </div>
+
+                {profile.orders.length === 0 ? (
+                  <div className="p-5 text-center space-y-1.5">
+                    <Package className="w-6 h-6 text-slate-300 mx-auto" />
+                    <div className="text-xs font-semibold text-slate-700">
+                      Customer Marketplace Historis (2022–2025)
+                    </div>
+                    <p className="text-2xs text-slate-500 max-w-md mx-auto">
+                      Golden Record &amp; RFM Score sudah aktif ({profile.totalOrder}x order ·{' '}
+                      {formatCurrencyIDR(profile.totalBelanjaRp)}). Invoice detail per item otomatis
+                      tercatat untuk seluruh transaksi WA Commerce 2026 &amp; order berikutnya.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {profile.orders.map((ord) => {
+                      const ordItems = itemsByOrder.get(ord.OrderId) || [];
+                      return (
+                        <div key={ord.OrderId} className="p-3.5 space-y-2 hover:bg-slate-50/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-slate-900">
+                                {formatDateWIB(ord.OrderDate)}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-semibold">
+                                {ord.Channel}
+                              </span>
+                              {ord.HandledBy && (
+                                <span className="inline-flex items-center gap-1 text-3xs text-slate-500">
+                                  <UserCheck className="w-3 h-3" />
+                                  CS: {ord.HandledBy}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-xs font-bold text-slate-900">
+                              {formatCurrencyIDR(ord.TotalAmountRp)}
+                            </div>
+                          </div>
+
+                          {ordItems.length > 0 ? (
+                            <div className="space-y-1 pl-2 border-l-2 border-emerald-200">
+                              {ordItems.map((it) => (
+                                <div
+                                  key={it.ItemKey}
+                                  className="flex items-center justify-between gap-2 text-2xs"
+                                >
+                                  <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono font-bold text-slate-700">
+                                      {it.Qty}x
+                                    </span>
+                                    <span className="text-slate-800 font-medium truncate">
+                                      {it.ProductName}
+                                    </span>
+                                    {it.SizeMl > 0 && (
+                                      <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-3xs font-mono">
+                                        {it.SizeMl}ml
+                                      </span>
+                                    )}
+                                    <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 text-3xs">
+                                      {it.ScentFamily}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono text-slate-600 shrink-0">
+                                    {formatCurrencyIDR(it.SubtotalRp)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-2xs text-slate-600">{ord.ItemsSummary || '-'}</div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-400">
+                            <span className="font-mono truncate max-w-[260px]">
+                              ID: {ord.OrderId}
+                            </span>
+                            {ord.PredictedRefillDate && (
+                              <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                                <CalendarClock className="w-3 h-3" />
+                                Est. Refill: {formatDateWIB(ord.PredictedRefillDate)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      </aside>
+    </div>
+  );
+};
