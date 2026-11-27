@@ -76,9 +76,27 @@ interface BroadcastScheduleRow {
 }
 
 type AudienceSource = 'master-db' | 'import-file';
-type DelayPreset = 'random-safe' | '3' | '5' | '10' | '15' | 'custom';
+type DelayPreset = 'random-safe' | 'random-extra' | '3' | '5' | '10' | '15' | 'custom' | 'custom-range';
+type BatchSizePreset = '0' | '10' | '15' | '20' | '25' | '30' | '50' | 'custom';
+type BatchCooldownPreset = '60' | '120' | '180' | '300' | '600' | 'custom';
 
+const MAX_DELAY_SEC = 600;
 const MAX_BROADCAST_IMAGE_BYTES = 2.8 * 1024 * 1024;
+
+function formatSecHuman(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s} dtk`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${s} dtk (${m} mnt)` : `${s} dtk (${m}m ${rem}d)`;
+}
+
+function formatCountdownMMSS(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
 
 const PRESET_TEMPLATES: BroadcastTemplate[] = [
   {
@@ -202,9 +220,15 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [broadcastMedia, setBroadcastMedia] = useState<BroadcastMedia | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Delay settings state
+  // Delay interval & Batch cooldown settings state (max 600s)
   const [delayPreset, setDelayPreset] = useState<DelayPreset>('random-safe');
-  const [customDelaySec, setCustomDelaySec] = useState<number>(8);
+  const [customDelaySec, setCustomDelaySec] = useState<number>(15);
+  const [customDelayMinSec, setCustomDelayMinSec] = useState<number>(8);
+  const [customDelayMaxSec, setCustomDelayMaxSec] = useState<number>(20);
+  const [batchSizePreset, setBatchSizePreset] = useState<BatchSizePreset>('20');
+  const [customBatchSize, setCustomBatchSize] = useState<number>(20);
+  const [batchCooldownPreset, setBatchCooldownPreset] = useState<BatchCooldownPreset>('120');
+  const [customBatchCooldownSec, setCustomBatchCooldownSec] = useState<number>(120);
 
   // Batch Live-Send state
   const [sentIds, setSentIds] = useState<Set<number>>(new Set());
@@ -215,7 +239,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   } | null>(null);
   const stopBatchRef = useRef<boolean>(false);
   const batchAbortRef = useRef<AbortController | null>(null);
-  const delayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const delayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const delayResolveRef = useRef<(() => void) | null>(null);
 
   // Schedule Broadcast state
@@ -241,14 +265,64 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
 
   const getDelayRange = (): { minSec: number; maxSec: number; label: string } => {
     if (delayPreset === 'random-safe') {
-      return { minSec: 5, maxSec: 12, label: 'Acak Aman 5–12 detik' };
+      return { minSec: 5, maxSec: 12, label: 'Acak 5–12 dtk' };
+    }
+    if (delayPreset === 'random-extra') {
+      return { minSec: 10, maxSec: 20, label: 'Acak 10–20 dtk' };
     }
     if (delayPreset === 'custom') {
-      const s = Math.max(2, Math.min(120, Number(customDelaySec) || 5));
-      return { minSec: s, maxSec: s, label: `${s} detik` };
+      const s = Math.max(1, Math.min(MAX_DELAY_SEC, Number(customDelaySec) || 5));
+      return { minSec: s, maxSec: s, label: formatSecHuman(s) };
     }
-    const s = Number(delayPreset) || 5;
-    return { minSec: s, maxSec: s, label: `${s} detik` };
+    if (delayPreset === 'custom-range') {
+      const rawMin = Math.max(1, Math.min(MAX_DELAY_SEC, Number(customDelayMinSec) || 5));
+      const rawMax = Math.max(1, Math.min(MAX_DELAY_SEC, Number(customDelayMaxSec) || rawMin));
+      const minSec = Math.min(rawMin, rawMax);
+      const maxSec = Math.max(rawMin, rawMax);
+      return {
+        minSec,
+        maxSec,
+        label: minSec === maxSec ? formatSecHuman(minSec) : `Acak ${minSec}–${maxSec} dtk`,
+      };
+    }
+    const s = Math.max(1, Math.min(MAX_DELAY_SEC, Number(delayPreset) || 5));
+    return { minSec: s, maxSec: s, label: formatSecHuman(s) };
+  };
+
+  const getBatchConfig = (): { batchSize: number; cooldownSec: number; label: string } => {
+    const batchSize =
+      batchSizePreset === 'custom'
+        ? Math.max(1, Math.min(500, Number(customBatchSize) || 20))
+        : Math.max(0, Number(batchSizePreset) || 0);
+    const cooldownSec =
+      batchCooldownPreset === 'custom'
+        ? Math.max(5, Math.min(MAX_DELAY_SEC, Number(customBatchCooldownSec) || 120))
+        : Math.max(5, Math.min(MAX_DELAY_SEC, Number(batchCooldownPreset) || 120));
+    if (batchSize <= 0) {
+      return { batchSize: 0, cooldownSec: 0, label: 'Nonaktif' };
+    }
+    return {
+      batchSize,
+      cooldownSec,
+      label: `${batchSize} pesan · jeda ${formatSecHuman(cooldownSec)}`,
+    };
+  };
+
+  const getEstimatedDurationLabel = (): string => {
+    const count = targets.length;
+    if (count <= 1) return '± < 1 menit';
+    const { minSec, maxSec } = getDelayRange();
+    const { batchSize, cooldownSec } = getBatchConfig();
+    const avgMsgDelay = (minSec + maxSec) / 2;
+    const batchBreaks = batchSize > 0 ? Math.floor((count - 1) / batchSize) : 0;
+    const normalDelays = Math.max(0, count - 1 - batchBreaks);
+    const totalSec = count * 1.2 + normalDelays * avgMsgDelay + batchBreaks * cooldownSec;
+    if (totalSec < 60) return `± ${Math.ceil(totalSec)} detik`;
+    const mins = Math.ceil(totalSec / 60);
+    if (mins < 60) return `± ${mins} menit`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `± ${hrs} jam ${remMins} mnt` : `± ${hrs} jam`;
   };
 
   const loadTargets = useCallback(async () => {
@@ -512,9 +586,9 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       batchAbortRef.current.abort();
       batchAbortRef.current = null;
     }
-    if (delayTimerRef.current) {
-      clearTimeout(delayTimerRef.current);
-      delayTimerRef.current = null;
+    if (delayIntervalRef.current) {
+      clearInterval(delayIntervalRef.current);
+      delayIntervalRef.current = null;
     }
     if (delayResolveRef.current) {
       delayResolveRef.current();
@@ -522,16 +596,40 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
   };
 
-  // --- #7 + #8 Direct Sequential Batch Send (Supports Image + Custom/Random Delay) ---
+  // --- Cancellable 1-Second Live Countdown Sleep ---
+  const waitWithCountdown = (totalSec: number, onTick: (remainingSec: number) => void): Promise<void> => {
+    return new Promise<void>((resolve) => {
+      let remaining = Math.max(1, Math.round(totalSec));
+      onTick(remaining);
+      delayResolveRef.current = resolve;
+      delayIntervalRef.current = setInterval(() => {
+        remaining -= 1;
+        if (stopBatchRef.current || remaining <= 0) {
+          if (delayIntervalRef.current) {
+            clearInterval(delayIntervalRef.current);
+            delayIntervalRef.current = null;
+          }
+          delayResolveRef.current = null;
+          resolve();
+          return;
+        }
+        onTick(remaining);
+      }, 1000);
+    });
+  };
+
+  // --- #7 + #8 Direct Sequential Batch Send (Supports Image + Delay Interval + Jeda Batch up to 600s) ---
   const handleSendBatchDirectly = async () => {
     if (targets.length === 0 || isSendingBatch) return;
     const { minSec, maxSec, label } = getDelayRange();
+    const { batchSize, cooldownSec, label: batchLabel } = getBatchConfig();
+    const totalBatches = batchSize > 0 ? Math.ceil(targets.length / batchSize) : 1;
 
     setIsSendingBatch(true);
     stopBatchRef.current = false;
     setBatchStatusMsg({
       tone: 'emerald',
-      text: `Memulai broadcast ${broadcastMedia ? 'gambar + teks' : 'teks'} via WA Business Tri (jeda ${label})...`,
+      text: `Memulai broadcast ${broadcastMedia ? 'gambar + teks' : 'teks'} via WA Business Tri (interval: ${label}${batchSize > 0 ? ` · batch: ${batchLabel}` : ''})...`,
     });
 
     let successCount = 0;
@@ -592,23 +690,30 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           return next;
         });
 
-        if (i < targets.length - 1 && !stopBatchRef.current) {
-          const waitSec =
-            minSec === maxSec
-              ? minSec
-              : Math.floor(minSec + Math.random() * (maxSec - minSec + 1));
-          setBatchStatusMsg({
-            tone: 'emerald',
-            text: `Terkirim ${successCount}/${targets.length} (barusan: ${rec.nama}). Menunggu jeda ${waitSec} detik sebelum target berikutnya...`,
-          });
-          await new Promise<void>((resolve) => {
-            delayResolveRef.current = resolve;
-            delayTimerRef.current = setTimeout(() => {
-              delayTimerRef.current = null;
-              delayResolveRef.current = null;
-              resolve();
-            }, waitSec * 1000);
-          });
+        const hasRemaining = targets.slice(i + 1).some((t) => !sentIds.has(t.id));
+        if (hasRemaining && !stopBatchRef.current) {
+          const isBatchBreak = batchSize > 0 && successCount % batchSize === 0;
+          if (isBatchBreak) {
+            const completedBatch = Math.floor(successCount / batchSize);
+            await waitWithCountdown(cooldownSec, (rem) => {
+              setBatchStatusMsg({
+                tone: 'amber',
+                text: `Batch ${completedBatch}/${totalBatches} selesai (${successCount}/${targets.length} terkirim). Istirahat jeda batch anti-banned: lanjut dalam ${formatCountdownMMSS(rem)} (${rem} dtk)...`,
+              });
+            });
+          } else {
+            const waitSec =
+              minSec === maxSec
+                ? minSec
+                : Math.floor(minSec + Math.random() * (maxSec - minSec + 1));
+            await waitWithCountdown(waitSec, (rem) => {
+              setBatchStatusMsg({
+                tone: 'emerald',
+                text: `Terkirim ${successCount}/${targets.length} (barusan: ${rec.nama}). Jeda antar pesan: lanjut dalam ${rem >= 60 ? `${formatCountdownMMSS(rem)} (${rem} dtk)` : `${rem} detik`}...`,
+              });
+            });
+          }
+
           if (stopBatchRef.current) {
             setBatchStatusMsg({
               tone: 'amber',
@@ -639,6 +744,10 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
 
     batchAbortRef.current = null;
+    if (delayIntervalRef.current) {
+      clearInterval(delayIntervalRef.current);
+      delayIntervalRef.current = null;
+    }
     setIsSendingBatch(false);
   };
 
@@ -1240,42 +1349,191 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
 
             {/* Delay Settings + Action Buttons */}
             <div className="mt-4 pt-3 border-t border-black/10 space-y-2.5">
-              {/* #8 Pengaturan Jeda Waktu Antar Pesan */}
-              <div className="bg-white/90 rounded-xl p-2.5 border border-slate-200/80 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-2xs font-bold text-slate-700">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-[#127a60]" />
-                    Jeda Waktu Antar Pesan:
-                  </span>
-                  <span className="text-[#127a60] font-mono">{getDelayRange().label}</span>
+              {/* #8 Pengaturan Delay Interval & Jeda Batch (Anti-Banned, maks 600 detik) */}
+              <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 space-y-2.5">
+                {/* A. Delay Interval Antar Pesan */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-2xs font-bold text-slate-700">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-[#127a60]" />
+                      Delay Interval (Per Pesan):
+                    </span>
+                    <span className="text-[#127a60] font-mono">{getDelayRange().label}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label="Pilih Delay Interval Antar Pesan"
+                      disabled={isSendingBatch}
+                      value={delayPreset}
+                      onChange={(e) => setDelayPreset(e.target.value as DelayPreset)}
+                      className="flex-1 min-w-[160px] px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#127a60] disabled:opacity-60"
+                    >
+                      <option value="random-safe">Acak Aman (5–12 dtk) — Rekomendasi</option>
+                      <option value="random-extra">Acak Ekstra Aman (10–20 dtk)</option>
+                      <option value="3">Cepat (3 dtk)</option>
+                      <option value="5">Standar (5 dtk)</option>
+                      <option value="10">Santai (10 dtk)</option>
+                      <option value="15">Ekstra Aman (15 dtk)</option>
+                      <option value="custom">Custom Tetap (1–600 dtk)</option>
+                      <option value="custom-range">Custom Acak Min–Max (1–600 dtk)</option>
+                    </select>
+                    {delayPreset === 'custom' && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min={1}
+                          max={MAX_DELAY_SEC}
+                          disabled={isSendingBatch}
+                          value={customDelaySec}
+                          onChange={(e) =>
+                            setCustomDelaySec(
+                              Math.max(1, Math.min(MAX_DELAY_SEC, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-16 px-2 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                        />
+                        <span className="text-3xs text-slate-500">dtk (maks 600)</span>
+                      </div>
+                    )}
+                    {delayPreset === 'custom-range' && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="number"
+                          min={1}
+                          max={MAX_DELAY_SEC}
+                          disabled={isSendingBatch}
+                          value={customDelayMinSec}
+                          onChange={(e) =>
+                            setCustomDelayMinSec(
+                              Math.max(1, Math.min(MAX_DELAY_SEC, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-14 px-1.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                          title="Minimum detik"
+                        />
+                        <span className="text-3xs text-slate-400">–</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={MAX_DELAY_SEC}
+                          disabled={isSendingBatch}
+                          value={customDelayMaxSec}
+                          onChange={(e) =>
+                            setCustomDelayMaxSec(
+                              Math.max(1, Math.min(MAX_DELAY_SEC, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-14 px-1.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                          title="Maksimum detik (maks 600)"
+                        />
+                        <span className="text-3xs text-slate-500">dtk</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={delayPreset}
-                    onChange={(e) => setDelayPreset(e.target.value as DelayPreset)}
-                    className="flex-1 px-2.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#127a60]"
-                  >
-                    <option value="random-safe">Acak Aman (5–12 detik) — Rekomendasi</option>
-                    <option value="3">Cepat (3 detik)</option>
-                    <option value="5">Standar (5 detik)</option>
-                    <option value="10">Santai (10 detik)</option>
-                    <option value="15">Ekstra Aman (15 detik)</option>
-                    <option value="custom">Atur Manual (Custom detik)</option>
-                  </select>
-                  {delayPreset === 'custom' && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <input
-                        type="number"
-                        min={2}
-                        max={120}
-                        value={customDelaySec}
-                        onChange={(e) => setCustomDelaySec(Number(e.target.value))}
-                        className="w-16 px-2 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
-                      />
-                      <span className="text-3xs text-slate-500">dtk</span>
+
+                {/* B. Jeda Batch (Istirahat Berkala) */}
+                <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-2xs font-bold text-slate-700">
+                    <span className="inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                      Jeda Batch (Istirahat Berkala):
+                    </span>
+                    <span className="text-amber-700 font-mono text-3xs">{getBatchConfig().label}</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <select
+                        aria-label="Pilih Ukuran Batch"
+                        disabled={isSendingBatch}
+                        value={batchSizePreset}
+                        onChange={(e) => setBatchSizePreset(e.target.value as BatchSizePreset)}
+                        className="flex-1 px-2 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#127a60] disabled:opacity-60"
+                      >
+                        <option value="0">Tanpa Jeda Batch</option>
+                        <option value="10">Tiap 10 pesan</option>
+                        <option value="15">Tiap 15 pesan</option>
+                        <option value="20">Tiap 20 pesan (Rek.)</option>
+                        <option value="25">Tiap 25 pesan</option>
+                        <option value="30">Tiap 30 pesan</option>
+                        <option value="50">Tiap 50 pesan</option>
+                        <option value="custom">Custom jumlah pesan</option>
+                      </select>
+                      {batchSizePreset === 'custom' && (
+                        <input
+                          type="number"
+                          min={1}
+                          max={500}
+                          disabled={isSendingBatch}
+                          value={customBatchSize}
+                          onChange={(e) =>
+                            setCustomBatchSize(
+                              Math.max(1, Math.min(500, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-14 px-1.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                          title="Jumlah pesan per batch"
+                        />
+                      )}
                     </div>
-                  )}
+
+                    {getBatchConfig().batchSize > 0 && (
+                      <div className="flex items-center gap-1">
+                        <select
+                          aria-label="Pilih Durasi Istirahat Batch"
+                          disabled={isSendingBatch}
+                          value={batchCooldownPreset}
+                          onChange={(e) =>
+                            setBatchCooldownPreset(e.target.value as BatchCooldownPreset)
+                          }
+                          className="flex-1 px-2 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-[#127a60] disabled:opacity-60"
+                        >
+                          <option value="60">Istirahat 60 dtk (1 mnt)</option>
+                          <option value="120">Istirahat 120 dtk (2 mnt)</option>
+                          <option value="180">Istirahat 180 dtk (3 mnt)</option>
+                          <option value="300">Istirahat 300 dtk (5 mnt)</option>
+                          <option value="600">Istirahat 600 dtk (10 mnt)</option>
+                          <option value="custom">Custom (5–600 dtk)</option>
+                        </select>
+                        {batchCooldownPreset === 'custom' && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <input
+                              type="number"
+                              min={5}
+                              max={MAX_DELAY_SEC}
+                              disabled={isSendingBatch}
+                              value={customBatchCooldownSec}
+                              onChange={(e) =>
+                                setCustomBatchCooldownSec(
+                                  Math.max(5, Math.min(MAX_DELAY_SEC, Number(e.target.value) || 5))
+                                )
+                              }
+                              className="w-16 px-1.5 py-1.5 text-2xs rounded-lg border border-slate-200 bg-white text-slate-900 font-mono text-center"
+                              title="Durasi jeda batch dalam detik (maks 600)"
+                            />
+                            <span className="text-3xs text-slate-500">dtk</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                {/* C. Estimasi Durasi & Ringkasan Batch */}
+                {targets.length > 0 && (
+                  <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-500">
+                    <span>
+                      {targets.length} kontak
+                      {getBatchConfig().batchSize > 0
+                        ? ` · ${Math.ceil(targets.length / getBatchConfig().batchSize)} batch`
+                        : ' · 1 sesi langsung'}
+                    </span>
+                    <span className="font-semibold text-slate-700">
+                      Estimasi selesai: {getEstimatedDurationLabel()}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* #9 Schedule Broadcast Form (Collapsible) */}
