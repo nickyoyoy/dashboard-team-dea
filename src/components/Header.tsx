@@ -20,12 +20,8 @@ const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
     subtitle: 'Segmentasi target 252K customer, template copywriting & batching WA aman',
   },
   'master-database': {
-    title: 'Customer Profiling',
-    subtitle: 'Pencarian cepat, filter segmen & profil 360° customer harian untuk Tim CS',
-  },
-  'cdp-intelligence': {
-    title: 'CDP Intelligence (OneID Engine)',
-    subtitle: 'Arsitektur data pelanggan, distribusi spender (%), B2B Reseller & Refill Radar',
+    title: 'Customer Profiling & CDP',
+    subtitle: 'Database 349K customer unik, analitik OneID CDP & Refill Radar dalam satu halaman terstruktur',
   },
   'crm-cs': {
     title: 'WA Commerce (CRM CS)',
