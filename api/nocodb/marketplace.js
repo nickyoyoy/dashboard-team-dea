@@ -555,6 +555,21 @@ function buildNocoWhere(params) {
     clauses.push(`(Produk Favorit,like,%${varian}%)`);
   }
 
+  const excludeBlasted = (params.get('excludeBlasted') || '').trim().toLowerCase();
+  if (excludeBlasted && excludeBlasted !== 'all') {
+    if (excludeBlasted === 'never') {
+      clauses.push(`(Terakhir Broadcast,isblank)`);
+    } else if (excludeBlasted === 'blasted_only') {
+      clauses.push(`(Terakhir Broadcast,isnotblank)`);
+    } else if (excludeBlasted === '7d' || excludeBlasted === '14d' || excludeBlasted === '30d') {
+      const days = parseInt(excludeBlasted, 10) || 30;
+      const cutoff = new Date(Date.now() + 7 * 3600 * 1000 - days * 86400 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      clauses.push(`((Terakhir Broadcast,isblank)~or(Terakhir Broadcast,lt,${cutoff}))`);
+    }
+  }
+
   const q = sanitizeWhereVal(params.get('q'));
   if (q) {
     const isPhoneLike = /^[0-9+\s-]{4,}$/.test(q);

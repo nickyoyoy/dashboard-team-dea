@@ -25,12 +25,18 @@ import {
   Play,
   Trash2,
   Database,
+  Cloud,
+  History,
+  Search,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
   TahunFilter,
   TierFilter,
   BuyerTypeFilter,
+  BroadcastStatusFilter,
   SortOption,
   INDONESIA_PROVINCES,
   POPULAR_VARIANTS,
@@ -64,7 +70,7 @@ interface BroadcastScheduleRow {
   Id: number;
   CampaignName: string;
   ScheduledAt: string;
-  Status: 'SCHEDULED' | 'RUNNING' | 'DONE' | 'FAILED' | string;
+  Status: 'SCHEDULED' | 'RUNNING' | 'DONE' | 'FAILED' | 'STOPPED' | string;
   DelayMinSec: number;
   DelayMaxSec: number;
   TotalTargets: number;
@@ -74,6 +80,17 @@ interface BroadcastScheduleRow {
   MediaFilename?: string;
   TemplateText?: string;
   LastError?: string;
+}
+
+interface BroadcastSentLogRow {
+  id: number;
+  phone: string;
+  nama: string;
+  campaignName: string;
+  preview: string;
+  channel: string;
+  status: 'SENT' | 'FAILED' | string;
+  occurredAt: string;
 }
 
 type AudienceSource = 'master-db' | 'import-file';
@@ -200,11 +217,21 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [tahun, setTahun] = useState<TahunFilter>('loyal');
   const [tier, setTier] = useState<TierFilter>('all');
   const [buyerType, setBuyerType] = useState<BuyerTypeFilter>('all');
+  const [excludeBlasted, setExcludeBlasted] = useState<BroadcastStatusFilter>('30d');
   const [marketplace, setMarketplace] = useState<string>('all');
   const [provinsi, setProvinsi] = useState<string>('all');
   const [varian, setVarian] = useState<string>('all');
   const [sort, setSort] = useState<SortOption>('-Total Belanja Rp');
   const [batchLimit, setBatchLimit] = useState<number>(50);
+  const [batchPage, setBatchPage] = useState<number>(0);
+
+  // Cloud instant send & Sent History Audit Log state
+  const [isSendingCloud, setIsSendingCloud] = useState<boolean>(false);
+  const [sentLogs, setSentLogs] = useState<BroadcastSentLogRow[]>([]);
+  const [sentLogsTotal, setSentLogsTotal] = useState<number>(0);
+  const [isLoadingLogs, setIsLoadingLogs] = useState<boolean>(false);
+  const [logSearchInput, setLogSearchInput] = useState<string>('');
+  const [debouncedLogSearch, setDebouncedLogSearch] = useState<string>('');
 
   // Imported file targets
   const [importedTargets, setImportedTargets] = useState<MarketplaceCustomerRecord[]>([]);
@@ -312,12 +339,13 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     setErrorMsg(null);
     try {
       const res = await queryMarketplaceCustomers({
-        page: 0,
+        page: batchPage,
         pageSize: batchLimit,
         sort,
         tahun,
         tier,
         buyerType,
+        excludeBlasted,
         marketplace,
         provinsi,
         varian,
@@ -330,11 +358,46 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [batchLimit, sort, tahun, tier, buyerType, marketplace, provinsi, varian]);
+  }, [batchPage, batchLimit, sort, tahun, tier, buyerType, excludeBlasted, marketplace, provinsi, varian]);
+
+  useEffect(() => {
+    setBatchPage(0);
+  }, [batchLimit, sort, tahun, tier, buyerType, excludeBlasted, marketplace, provinsi, varian]);
 
   useEffect(() => {
     loadTargets();
   }, [loadTargets]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedLogSearch(logSearchInput.trim());
+    }, 350);
+    return () => clearTimeout(t);
+  }, [logSearchInput]);
+
+  const loadSentLogs = useCallback(async (silent = false) => {
+    if (!silent) setIsLoadingLogs(true);
+    try {
+      const qs = new URLSearchParams();
+      qs.set('logs', '1');
+      qs.set('limit', '100');
+      if (debouncedLogSearch) qs.set('q', debouncedLogSearch);
+      const res = await fetch(`/api/broadcast/schedules?${qs.toString()}`);
+      const json = await res.json();
+      if (res.ok && json.ok && Array.isArray(json.logs)) {
+        setSentLogs(json.logs);
+        setSentLogsTotal(Number(json.totalRows || json.logs.length));
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      if (!silent) setIsLoadingLogs(false);
+    }
+  }, [debouncedLogSearch]);
+
+  useEffect(() => {
+    loadSentLogs(false);
+  }, [loadSentLogs]);
 
   const loadSchedules = useCallback(async (silent = false) => {
     if (!silent) setIsLoadingSchedules(true);
@@ -367,6 +430,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         const json = await res.json();
         if (json.ok && json.executed > 0) {
           loadSchedules(true);
+          loadSentLogs(true);
         }
       } catch {
         // ignore
@@ -374,7 +438,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     };
     const interval = setInterval(checkDue, 30000);
     return () => clearInterval(interval);
-  }, [schedules, loadSchedules]);
+  }, [schedules, loadSchedules, loadSentLogs]);
 
   // --- #6 Import Excel / CSV Handler ---
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -659,9 +723,27 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         const data = await res.json();
 
         if (!res.ok || !data.ok) {
+          const errStr = data?.error || `HTTP ${res.status}`;
+          fetch('/api/broadcast/schedules?action=log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              customerId: rec.id > 0 && audienceSource === 'master-db' ? rec.id : undefined,
+              nama: rec.nama,
+              kontak: rec.kontak,
+              campaignName:
+                scheduleCampaignName.trim() ||
+                PRESET_TEMPLATES.find((t) => t.id === selectedTemplateId)?.name ||
+                'Broadcast Langsung',
+              preview: rendered,
+              mode: 'browser',
+              status: 'FAILED',
+              error: errStr,
+            }),
+          }).catch(() => {});
           setBatchStatusMsg({
             tone: 'rose',
-            text: `Gagal mengirim ke ${rec.nama}: ${data?.error || `HTTP ${res.status}`}. Pastikan WA Business Tri sudah di-scan QR di tab Live Chats.`,
+            text: `Gagal mengirim ke ${rec.nama}: ${errStr}. Pastikan WA Business Tri sudah di-scan QR di tab Live Chats.`,
           });
           break;
         }
@@ -672,6 +754,24 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           next.add(rec.id);
           return next;
         });
+
+        // Permanently record sent audit log + stamp Terakhir Broadcast on master NocoDB
+        fetch('/api/broadcast/schedules?action=log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerId: rec.id > 0 && audienceSource === 'master-db' ? rec.id : undefined,
+            nama: rec.nama,
+            kontak: rec.kontak,
+            campaignName:
+              scheduleCampaignName.trim() ||
+              PRESET_TEMPLATES.find((t) => t.id === selectedTemplateId)?.name ||
+              'Broadcast Langsung',
+            preview: rendered,
+            mode: 'browser',
+            status: 'SENT',
+          }),
+        }).catch(() => {});
 
         const hasRemaining = targets.slice(i + 1).some((t) => !sentIds.has(t.id));
         if (hasRemaining && !stopBatchRef.current) {
@@ -732,6 +832,105 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       delayIntervalRef.current = null;
     }
     setIsSendingBatch(false);
+    if (successCount > 0) {
+      loadSentLogs(true);
+    }
+  };
+
+  // --- Cloud Background Broadcast (Anti-Mati: runs on Dokploy server even if laptop/WiFi turns off) ---
+  const handleSendViaCloudNow = async () => {
+    if (targets.length === 0 || isSendingCloud || isSendingBatch) return;
+    const { minSec, maxSec } = getDelayRange();
+    setIsSendingCloud(true);
+    setBatchStatusMsg(null);
+    try {
+      const nowIso = new Date().toISOString();
+      const autoName =
+        scheduleCampaignName.trim() ||
+        `Cloud Blast ${targets.length} Kontak (${
+          audienceSource === 'import-file' ? importedFileName || 'Import' : `Batch ${batchPage + 1}`
+        })`;
+
+      const res = await fetch('/api/broadcast/schedules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaignName: autoName,
+          scheduledAt: nowIso,
+          delayMinSec: minSec,
+          delayMaxSec: maxSec,
+          templateText: messageTemplate,
+          media: broadcastMedia
+            ? {
+                filename: broadcastMedia.filename,
+                mimetype: broadcastMedia.mimetype,
+                data: broadcastMedia.dataBase64,
+              }
+            : null,
+          targets,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setBatchStatusMsg({
+          tone: 'rose',
+          text: json.error || `Gagal memulai Cloud Broadcast (HTTP ${res.status})`,
+        });
+        return;
+      }
+
+      const createdId = Number(json.schedule?.Id || 0);
+      setScheduleCampaignName('');
+      setBatchStatusMsg({
+        tone: 'emerald',
+        text: `Cloud Broadcast #${createdId || 'baru'} aktif (${targets.length} kontak)! Server Dokploy sedang memproses di latar belakang — laptop & WiFi boleh dimatikan, proses tetap lanjut otomatis & setiap terkirim dicatat ke Riwayat.`,
+      });
+      loadSchedules(false);
+
+      // Immediately kick off the first chunk on server (non-blocking)
+      if (createdId > 0) {
+        fetch(`/api/broadcast/schedules?runId=${createdId}`)
+          .then(() => {
+            loadSchedules(true);
+            loadSentLogs(true);
+            loadTargets();
+          })
+          .catch(() => {});
+      }
+    } catch (err: unknown) {
+      setBatchStatusMsg({
+        tone: 'rose',
+        text: err instanceof Error ? err.message : 'Gagal mengirim antrean ke Cloud Server',
+      });
+    } finally {
+      setIsSendingCloud(false);
+    }
+  };
+
+  const handleExportSentLogsCsv = () => {
+    if (sentLogs.length === 0) return;
+    const headers = ['Waktu Kirim (WIB)', 'Nama Customer', 'No WhatsApp', 'Campaign', 'Mode', 'Status', 'Preview Pesan'];
+    const csvLines = [
+      headers.join(','),
+      ...sentLogs.map((l) =>
+        [
+          `"${String(l.occurredAt || '').replace(/"/g, '""')}"`,
+          `"${String(l.nama || '').replace(/"/g, '""')}"`,
+          l.phone,
+          `"${String(l.campaignName || '').replace(/"/g, '""')}"`,
+          `"${String(l.channel || '').replace(/"/g, '""')}"`,
+          l.status,
+          `"${String(l.preview || '').replace(/"/g, '""')}"`,
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `riwayat_broadcast_scentplus_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   // --- #9 Save Scheduled Broadcast to NocoDB ---
@@ -815,6 +1014,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         });
       }
       loadSchedules(false);
+      loadSentLogs(true);
+      loadTargets();
     } finally {
       setRunningScheduleId(null);
     }
@@ -1141,7 +1342,60 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                       <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
                     </button>
                   </div>
+
+                  {/* Anti-Duplicate / Exclude Blasted Filter (Solusi #3 Mas Tri) */}
+                  <select
+                    aria-label="Filter Anti-Ulang Broadcast"
+                    value={excludeBlasted}
+                    onChange={(e) => setExcludeBlasted(e.target.value as BroadcastStatusFilter)}
+                    className="sm:col-span-2 px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-emerald-50/70 text-emerald-950 font-semibold focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                  >
+                    <option value="30d">Anti-Ulang: Belum Di-Blast 30 Hari Terakhir (Rekomendasi)</option>
+                    <option value="7d">Anti-Ulang: Belum Di-Blast 7 Hari Terakhir</option>
+                    <option value="14d">Anti-Ulang: Belum Di-Blast 14 Hari Terakhir</option>
+                    <option value="never">Anti-Ulang: Belum Pernah Di-Blast Sama Sekali</option>
+                    <option value="all">Semua Customer (Termasuk yang Sudah Pernah Di-Blast)</option>
+                    <option value="blasted_only">Hanya Customer yang Sudah Pernah Di-Blast</option>
+                  </select>
                 </div>
+
+                {/* Batch Continuity / Paging Control (Lanjutkan Batch Berikutnya) */}
+                {totalMatched > batchLimit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-2xs">
+                    <span className="text-slate-600">
+                      Posisi Batch:{' '}
+                      <strong className="text-slate-900 font-mono">
+                        Batch {batchPage + 1}
+                      </strong>{' '}
+                      (Data #{formatNumber(batchPage * batchLimit + 1)}–
+                      {formatNumber(Math.min((batchPage + 1) * batchLimit, totalMatched))} dari{' '}
+                      <strong className="text-[#127a60] font-mono">
+                        {formatNumber(totalMatched)}
+                      </strong>{' '}
+                      yang cocok)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={batchPage === 0 || isLoading}
+                        onClick={() => setBatchPage((p) => Math.max(0, p - 1))}
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                        <span>Batch Prev</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={(batchPage + 1) * batchLimit >= totalMatched || isLoading}
+                        onClick={() => setBatchPage((p) => p + 1)}
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#127a60] font-semibold disabled:opacity-40"
+                      >
+                        <span>Lanjut Batch {batchPage + 2}</span>
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {batchLimit > 100 && (
                   <div className="text-2xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-2">
@@ -1616,41 +1870,60 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                 </div>
               )}
 
-              {/* Primary Action Buttons */}
+              {/* Primary Action Buttons: Cloud Anti-Mati (Recommended) + Browser Direct + Schedule */}
+              <button
+                type="button"
+                onClick={handleSendViaCloudNow}
+                disabled={targets.length === 0 || isSendingCloud || isSendingBatch}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-bold transition shadow-2xs disabled:opacity-50"
+                title="Dikirim lewat server Cloud Dokploy — laptop/WiFi boleh dimatikan dan broadcast tetap jalan sampai selesai"
+              >
+                <Cloud className={`w-4 h-4 ${isSendingCloud ? 'animate-bounce' : ''}`} />
+                <span>
+                  {isSendingCloud
+                    ? 'Mengirim Antrean ke Cloud Server...'
+                    : `Kirim via Cloud · Anti-Mati (${targets.length} Kontak)`}
+                </span>
+              </button>
+              <p className="text-3xs text-emerald-800 bg-emerald-50/70 border border-emerald-200/70 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                <strong>Rekomendasi:</strong> Pakai <strong>Kirim via Cloud</strong> agar tetap jalan otomatis di server meski laptop mati / sleep / ganti WiFi. Semua kontak terkirim otomatis dicatat di Riwayat.
+              </p>
+
               <div className="grid grid-cols-2 gap-2">
                 {isSendingBatch ? (
                   <button
                     type="button"
                     onClick={handleStopBatch}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-2xs animate-pulse"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-2xs font-bold transition shadow-2xs animate-pulse"
                   >
                     <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop Broadcast</span>
+                    <span>Stop Browser Blast</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={handleSendBatchDirectly}
-                    disabled={targets.length === 0}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition shadow-2xs disabled:opacity-50"
+                    disabled={targets.length === 0 || isSendingCloud}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-2xs font-semibold transition disabled:opacity-50"
+                    title="Kirim langsung dari tab browser ini (tab harus tetap terbuka, mendukung Jeda Batch custom)"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{`Kirim Sekarang (${targets.length})`}</span>
+                    <Send className="w-3.5 h-3.5 text-[#127a60]" />
+                    <span>{`Kirim via Browser (${targets.length})`}</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={() => setShowScheduleForm((v) => !v)}
-                  disabled={targets.length === 0 || isSendingBatch}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition disabled:opacity-50 ${
+                  disabled={targets.length === 0 || isSendingBatch || isSendingCloud}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-2xs font-semibold transition disabled:opacity-50 ${
                     showScheduleForm
                       ? 'bg-emerald-900 text-white border-emerald-900'
                       : 'bg-white hover:bg-emerald-50 text-[#127a60] border-emerald-300'
                   }`}
                 >
                   <CalendarClock className="w-3.5 h-3.5" />
-                  <span>Jadwalkan</span>
+                  <span>Jadwalkan Nanti</span>
                 </button>
               </div>
 
@@ -1889,7 +2162,17 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                       }`}
                     >
                       <td className="py-2.5 px-4">
-                        <div className="font-semibold text-slate-900">{rec.nama}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-900">{rec.nama}</span>
+                          {rec.terakhirBroadcast && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-3xs font-mono"
+                              title={`Terakhir menerima broadcast pada ${rec.terakhirBroadcast} WIB`}
+                            >
+                              Blast: {rec.terakhirBroadcast}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-2xs text-slate-500 font-mono">{rec.kontak}</div>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
@@ -1951,6 +2234,122 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             </tbody>
           </table>
         </div>
+      </div>
+      {/* Step 5: Permanent Broadcast Sent Audit Log (Riwayat Terkirim — Solusi #2 Mas Tri) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-[#127a60]" />
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                5. Riwayat Broadcast Terkirim · Audit Log Permanen ({formatNumber(sentLogsTotal)})
+              </h3>
+              <p className="text-3xs text-slate-500">
+                Tersimpan permanen di database NocoDB — tidak hilang walau browser ditutup atau laptop mati
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={logSearchInput}
+                onChange={(e) => setLogSearchInput(e.target.value)}
+                placeholder="Cari nama / No. WA..."
+                className="pl-8 pr-2.5 py-1 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-[#127a60] w-44"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportSentLogsCsv}
+              disabled={sentLogs.length === 0}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-2xs font-semibold disabled:opacity-40"
+            >
+              <Download className="w-3 h-3" />
+              <span>Export Log</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => loadSentLogs(false)}
+              disabled={isLoadingLogs}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-2xs font-semibold"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingLogs ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {sentLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-400">
+            {isLoadingLogs
+              ? 'Memuat riwayat broadcast dari NocoDB...'
+              : 'Belum ada riwayat broadcast tercatat. Setiap pesan yang dikirim via Cloud maupun Browser mulai sekarang otomatis tercatat permanen di sini.'}
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+            <table className="w-full text-left border-collapse min-w-[760px]">
+              <thead className="sticky top-0 bg-slate-50 z-10">
+                <tr className="border-b border-slate-200/80 text-3xs uppercase tracking-wider text-slate-500 font-semibold">
+                  <th className="py-2.5 px-4">Waktu (WIB)</th>
+                  <th className="py-2.5 px-3">Customer &amp; WhatsApp</th>
+                  <th className="py-2.5 px-3">Campaign &amp; Pesan</th>
+                  <th className="py-2.5 px-3">Mode</th>
+                  <th className="py-2.5 px-4 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {sentLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70 transition">
+                    <td className="py-2.5 px-4 font-mono text-2xs text-slate-600 whitespace-nowrap">
+                      {log.occurredAt || '-'}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-slate-900">{log.nama}</div>
+                      <div className="text-2xs font-mono text-slate-500">{log.phone}</div>
+                    </td>
+                    <td className="py-2.5 px-3 max-w-[300px]">
+                      <div className="text-2xs font-semibold text-slate-800 truncate">
+                        {log.campaignName}
+                      </div>
+                      <div className="text-3xs text-slate-500 truncate" title={log.preview}>
+                        {log.preview || '-'}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-3xs font-semibold border ${
+                          log.channel.includes('Cloud')
+                            ? 'bg-sky-50 text-sky-800 border-sky-200'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {log.channel.includes('Cloud') ? 'Cloud Server' : 'Browser'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      {log.status === 'SENT' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-3xs font-bold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Terkirim</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-3xs font-bold">
+                          <AlertCircle className="w-3 h-3" />
+                          <span>Gagal</span>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

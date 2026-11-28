@@ -12,10 +12,12 @@ export interface MarketplaceCustomerRecord {
   orderPertama: string;
   terakhirBelanja: string;
   tipeBuyer?: string;
+  terakhirBroadcast?: string;
 }
 
 export type BuyerTypeFilter = 'all' | 'retail' | 'reseller';
 export type LifecycleFilter = 'all' | 'new_buyer' | 'repeat_buyer' | 'loyal_buyer';
+export type BroadcastStatusFilter = 'all' | 'never' | '7d' | '14d' | '30d' | 'blasted_only';
 
 export type TahunFilter =
   | 'all'
@@ -48,6 +50,8 @@ export interface MarketplaceQueryParams {
   q: string;
   buyerType?: BuyerTypeFilter;
   lifecycle?: LifecycleFilter;
+  excludeBlasted?: BroadcastStatusFilter;
+  offset?: number;
 }
 
 export interface MarketplaceQueryResult {
@@ -72,6 +76,7 @@ interface RawMarketplaceRow {
   ['Order Pertama']?: string;
   ['Terakhir Belanja']?: string;
   ['Tipe Buyer']?: string;
+  ['Terakhir Broadcast']?: string;
 }
 
 export const MASTER_DB_STATS = {
@@ -163,6 +168,7 @@ function mapRow(r: RawMarketplaceRow): MarketplaceCustomerRecord {
     orderPertama: (r['Order Pertama'] || '').trim(),
     terakhirBelanja: (r['Terakhir Belanja'] || '').trim(),
     tipeBuyer: (r['Tipe Buyer'] || '').trim(),
+    terakhirBroadcast: (r['Terakhir Broadcast'] || '').trim(),
   };
 }
 
@@ -172,12 +178,19 @@ export async function queryMarketplaceCustomers(
 ): Promise<MarketplaceQueryResult> {
   const qs = new URLSearchParams();
   qs.set('limit', String(params.pageSize));
-  qs.set('offset', String(params.page * params.pageSize));
+  const effectiveOffset =
+    typeof params.offset === 'number' && params.offset >= 0
+      ? params.offset
+      : params.page * params.pageSize;
+  qs.set('offset', String(effectiveOffset));
   qs.set('sort', params.sort);
   if (params.tahun !== 'all') qs.set('tahun', params.tahun);
   if (params.tier !== 'all') qs.set('tier', params.tier);
   if (params.buyerType && params.buyerType !== 'all') qs.set('buyerType', params.buyerType);
   if (params.lifecycle && params.lifecycle !== 'all') qs.set('lifecycle', params.lifecycle);
+  if (params.excludeBlasted && params.excludeBlasted !== 'all') {
+    qs.set('excludeBlasted', params.excludeBlasted);
+  }
   if (params.marketplace !== 'all') qs.set('marketplace', params.marketplace);
   if (params.provinsi !== 'all') qs.set('provinsi', params.provinsi);
   if (params.varian.trim() && params.varian !== 'all') qs.set('varian', params.varian.trim());

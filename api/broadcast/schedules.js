@@ -13,10 +13,84 @@ const DEFAULT_NOCODB_URL =
   'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io';
 const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
 const DEFAULT_SCHEDULES_TABLE_ID = 'mjdm6r5har8wf54';
+const DEFAULT_CUSTOMERS_TABLE_ID = 'ma8elfbmdrdk1nd';
+const DEFAULT_INTERACTIONS_TABLE_ID = 'mp8j99s1vy0o89j';
 
 const DEFAULT_WAHA_URL =
   'http://my-first-project-wahatri-hio63t-b2eea6-103-253-245-232.sslip.io';
 const DEFAULT_WAHA_KEY = 'scentplus_waha_tri_2026';
+
+function getWibTimestampString(date = new Date()) {
+  const wib = new Date(date.getTime() + 7 * 3600 * 1000);
+  return `${wib.toISOString().slice(0, 10)} ${wib.toISOString().slice(11, 16)}`;
+}
+
+async function recordBroadcastLogAndStamp(cfg, nocoHeaders, entry) {
+  const waId = normalizeWa(entry.kontak || entry.phone);
+  if (!waId) return;
+
+  const now = new Date();
+  const wibStamp = getWibTimestampString(now);
+  const status = entry.status === 'FAILED' ? 'FAILED' : 'SENT';
+  const interactionsUrl = `${cfg.baseUrl}/api/v2/tables/${DEFAULT_INTERACTIONS_TABLE_ID}/records`;
+  const customersUrl = `${cfg.baseUrl}/api/v2/tables/${DEFAULT_CUSTOMERS_TABLE_ID}/records`;
+
+  const cleanName = String(entry.nama || 'Customer').trim().slice(0, 80);
+  const cleanCamp = String(entry.campaignName || 'Broadcast WA').trim().slice(0, 80);
+  const cleanPreview = String(entry.preview || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const errNote = entry.error ? ` · Error: ${String(entry.error).slice(0, 80)}` : '';
+
+  const logRow = {
+    InteractionKey: `BC-${now.getTime()}-${waId}-${Math.random().toString(36).slice(2, 6)}`,
+    OneId: `SCP-${waId}`,
+    CustomerPhone: waId,
+    Channel: entry.mode === 'cloud' ? 'WAHA Broadcast (Cloud)' : 'WAHA Broadcast (Browser)',
+    EventType: status === 'SENT' ? 'BROADCAST_SENT' : 'BROADCAST_FAILED',
+    Summary: `${cleanName} | ${cleanCamp} | ${cleanPreview}${errNote}`,
+    Status: status,
+    OccurredAt: wibStamp,
+  };
+
+  // 1. Write permanent audit log into cdp_interactions
+  try {
+    await fetch(interactionsUrl, {
+      method: 'POST',
+      headers: nocoHeaders,
+      body: JSON.stringify(logRow),
+    });
+  } catch {
+    // Non-fatal log write
+  }
+
+  // 2. If SENT, stamp 'Terakhir Broadcast' on master customer table for anti-duplicate tracking
+  if (status === 'SENT') {
+    try {
+      let rowId = Number(entry.customerId || 0);
+      if (!rowId) {
+        const findRes = await fetch(
+          `${customersUrl}?limit=1&fields=Id&where=${encodeURIComponent(`(Kontak WhatsApp,eq,${waId})`)}`,
+          { headers: nocoHeaders }
+        );
+        if (findRes.ok) {
+          const findJson = await findRes.json();
+          rowId = Number(findJson?.list?.[0]?.Id || 0);
+        }
+      }
+      if (rowId > 0) {
+        await fetch(customersUrl, {
+          method: 'PATCH',
+          headers: nocoHeaders,
+          body: JSON.stringify({
+            Id: rowId,
+            'Terakhir Broadcast': wibStamp,
+          }),
+        });
+      }
+    } catch {
+      // Non-fatal master stamp
+    }
+  }
+}
 
 function getConfig() {
   return {
@@ -198,12 +272,41 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
         const errTxt = await sendRes.text();
         failedCount++;
         lastError = `HTTP ${sendRes.status}: ${errTxt.slice(0, 120)}`;
+        await recordBroadcastLogAndStamp(cfg, nocoHeaders, {
+          customerId: t.id,
+          nama: t.nama,
+          kontak: waId,
+          campaignName: job.CampaignName,
+          preview: textBody,
+          mode: 'cloud',
+          status: 'FAILED',
+          error: lastError,
+        });
       } else {
         sentCount++;
+        await recordBroadcastLogAndStamp(cfg, nocoHeaders, {
+          customerId: t.id,
+          nama: t.nama,
+          kontak: waId,
+          campaignName: job.CampaignName,
+          preview: textBody,
+          mode: 'cloud',
+          status: 'SENT',
+        });
       }
     } catch (err) {
       failedCount++;
       lastError = err && err.message ? err.message : 'Network error ke WAHA';
+      await recordBroadcastLogAndStamp(cfg, nocoHeaders, {
+        customerId: t.id,
+        nama: t.nama,
+        kontak: waId,
+        campaignName: job.CampaignName,
+        preview: textBody,
+        mode: 'cloud',
+        status: 'FAILED',
+        error: lastError,
+      });
     }
 
     if (i < endIdx - 1) {
@@ -265,6 +368,65 @@ export default async function handler(req, res) {
     const urlObj = new URL(req.url, 'http://localhost');
 
     if (req.method === 'GET') {
+      // Action: Audit Log of Sent/Failed Broadcasts (from cdp_interactions)
+      if (urlObj.searchParams.get('logs') === '1') {
+        const limit = Math.min(Math.max(Number(urlObj.searchParams.get('limit') || 100), 1), 200);
+        const offset = Math.max(Number(urlObj.searchParams.get('offset') || 0), 0);
+        const q = String(urlObj.searchParams.get('q') || '')
+          .replace(/[(),~]/g, ' ')
+          .trim();
+
+        const baseWhere = '((EventType,eq,BROADCAST_SENT)~or(EventType,eq,BROADCAST_FAILED))';
+        let where = baseWhere;
+        if (q) {
+          const digits = q.replace(/[^0-9]/g, '');
+          const isPhone = /^[0-9+\s-]{4,}$/.test(q) && digits.length >= 4;
+          const searchClause = isPhone
+            ? `(CustomerPhone,like,%${digits.startsWith('08') ? '628' + digits.slice(2) : digits}%)`
+            : `((Summary,like,%${q}%)~or(CustomerPhone,like,%${q}%))`;
+          where = `${baseWhere}~and${searchClause}`;
+        }
+
+        const logParams = new URLSearchParams();
+        logParams.set('limit', String(limit));
+        logParams.set('offset', String(offset));
+        logParams.set('sort', '-Id');
+        logParams.set('where', where);
+        logParams.set('fields', 'Id,CustomerPhone,Channel,EventType,Summary,Status,OccurredAt');
+
+        const logUrl = `${cfg.baseUrl}/api/v2/tables/${DEFAULT_INTERACTIONS_TABLE_ID}/records?${logParams.toString()}`;
+        const logRes = await fetch(logUrl, { headers });
+        if (!logRes.ok) {
+          const txt = await logRes.text();
+          res.statusCode = logRes.status;
+          return res.end(
+            JSON.stringify({ ok: false, error: `Gagal memuat riwayat blast: ${txt.slice(0, 140)}` })
+          );
+        }
+        const logJson = await logRes.json();
+        const logs = (logJson.list || []).map((row) => {
+          const parts = String(row.Summary || '').split(' | ');
+          return {
+            id: row.Id,
+            phone: row.CustomerPhone || '',
+            nama: parts[0] || 'Customer',
+            campaignName: parts[1] || 'Broadcast WA',
+            preview: parts.slice(2).join(' | ') || '',
+            channel: row.Channel || 'WAHA Broadcast',
+            status: row.Status || (row.EventType === 'BROADCAST_FAILED' ? 'FAILED' : 'SENT'),
+            occurredAt: row.OccurredAt || '',
+          };
+        });
+        res.statusCode = 200;
+        return res.end(
+          JSON.stringify({
+            ok: true,
+            logs,
+            totalRows: Number(logJson?.pageInfo?.totalRows || logs.length),
+          })
+        );
+      }
+
       const runDue = urlObj.searchParams.get('runDue') === '1';
       const runId = Number(urlObj.searchParams.get('runId') || 0);
       if (runDue || runId) {
@@ -310,6 +472,23 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readJsonBody(req);
+
+      // Action: Log direct-browser broadcast send & stamp Terakhir Broadcast on master customer
+      if (urlObj.searchParams.get('action') === 'log') {
+        await recordBroadcastLogAndStamp(cfg, headers, {
+          customerId: body.customerId,
+          nama: body.nama,
+          kontak: body.kontak || body.phone,
+          campaignName: body.campaignName || 'Broadcast Langsung',
+          preview: body.preview || body.text || '',
+          mode: body.mode || 'browser',
+          status: body.status || 'SENT',
+          error: body.error || '',
+        });
+        res.statusCode = 200;
+        return res.end(JSON.stringify({ ok: true, stampedAt: getWibTimestampString() }));
+      }
+
       const campaignName = String(body.campaignName || '').trim() || 'Broadcast Terjadwal';
       const scheduledAt = String(body.scheduledAt || '').trim();
       const templateText = String(body.templateText || '').trim();
@@ -338,6 +517,7 @@ export default async function handler(req, res) {
 
       const compactTargets = targets
         .map((t) => ({
+          id: Number(t.id || 0) || undefined,
           nama: String(t.nama || 'Kak').slice(0, 80),
           kontak: String(t.kontak || '').replace(/[^0-9]/g, ''),
           varian: String(t.produkFavorit || t.varian || '').slice(0, 80),
