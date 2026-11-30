@@ -35,10 +35,11 @@ async function recordBroadcastLogAndStamp(cfg, nocoHeaders, entry) {
   const interactionsUrl = `${cfg.baseUrl}/api/v2/tables/${DEFAULT_INTERACTIONS_TABLE_ID}/records`;
   const customersUrl = `${cfg.baseUrl}/api/v2/tables/${DEFAULT_CUSTOMERS_TABLE_ID}/records`;
 
-  const cleanName = String(entry.nama || 'Customer').trim().slice(0, 80);
-  const cleanCamp = String(entry.campaignName || 'Broadcast WA').trim().slice(0, 80);
-  const cleanPreview = String(entry.preview || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  const errNote = entry.error ? ` · Error: ${String(entry.error).slice(0, 80)}` : '';
+  const cleanName = String(entry.nama || 'Customer').replace(/\|/g, '/').trim().slice(0, 80);
+  const cleanCamp = String(entry.campaignName || 'Broadcast WA').replace(/\|/g, '/').trim().slice(0, 80);
+  const cleanMp = String(entry.marketplace || 'Master DB').replace(/\|/g, '/').trim().slice(0, 40) || 'Master DB';
+  const cleanPreview = String(entry.preview || '').trim().slice(0, 800);
+  const errNote = entry.error ? `\n[Error: ${String(entry.error).slice(0, 100)}]` : '';
 
   const logRow = {
     InteractionKey: `BC-${now.getTime()}-${waId}-${Math.random().toString(36).slice(2, 6)}`,
@@ -46,7 +47,7 @@ async function recordBroadcastLogAndStamp(cfg, nocoHeaders, entry) {
     CustomerPhone: waId,
     Channel: entry.mode === 'cloud' ? 'WAHA Broadcast (Cloud)' : 'WAHA Broadcast (Browser)',
     EventType: status === 'SENT' ? 'BROADCAST_SENT' : 'BROADCAST_FAILED',
-    Summary: `${cleanName} | ${cleanCamp} | ${cleanPreview}${errNote}`,
+    Summary: `${cleanName} | ${cleanCamp} | MP:${cleanMp} | ${cleanPreview}${errNote}`,
     Status: status,
     OccurredAt: wibStamp,
   };
@@ -276,6 +277,7 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
           customerId: t.id,
           nama: t.nama,
           kontak: waId,
+          marketplace: t.marketplace || 'Master DB',
           campaignName: job.CampaignName,
           preview: textBody,
           mode: 'cloud',
@@ -288,6 +290,7 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
           customerId: t.id,
           nama: t.nama,
           kontak: waId,
+          marketplace: t.marketplace || 'Master DB',
           campaignName: job.CampaignName,
           preview: textBody,
           mode: 'cloud',
@@ -301,6 +304,7 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
         customerId: t.id,
         nama: t.nama,
         kontak: waId,
+        marketplace: t.marketplace || 'Master DB',
         campaignName: job.CampaignName,
         preview: textBody,
         mode: 'cloud',
@@ -406,23 +410,94 @@ export default async function handler(req, res) {
         const logJson = await logRes.json();
         const logs = (logJson.list || []).map((row) => {
           const parts = String(row.Summary || '').split(' | ');
+          const hasMp = parts.length >= 4 && parts[2].startsWith('MP:');
+          const marketplace = hasMp ? parts[2].slice(3).trim() || '-' : '-';
+          const preview = hasMp ? parts.slice(3).join(' | ') : parts.slice(2).join(' | ');
+          const rawStatus = String(row.Status || '').toUpperCase();
+          const normalizedStatus =
+            rawStatus === 'FAILED' || row.EventType === 'BROADCAST_FAILED'
+              ? 'FAILED'
+              : rawStatus === 'ONGOING'
+                ? 'ONGOING'
+                : 'DELIVERED';
           return {
             id: row.Id,
             phone: row.CustomerPhone || '',
             nama: parts[0] || 'Customer',
+            marketplace,
             campaignName: parts[1] || 'Broadcast WA',
-            preview: parts.slice(2).join(' | ') || '',
+            preview: preview || '',
             channel: row.Channel || 'WAHA Broadcast',
-            status: row.Status || (row.EventType === 'BROADCAST_FAILED' ? 'FAILED' : 'SENT'),
+            status: normalizedStatus,
             occurredAt: row.OccurredAt || '',
           };
         });
+
+        // Also surface active Cloud RUNNING / SCHEDULED queue items as ONGOING rows on page 1
+        let ongoingRows = [];
+        if (offset === 0) {
+          try {
+            const schedRes = await fetch(
+              `${recordsUrl}?limit=10&sort=-Id&where=${encodeURIComponent('((Status,eq,RUNNING)~or(Status,eq,SCHEDULED))')}&fields=Id,CampaignName,ScheduledAt,Status,SentCount,FailedCount,TemplateText,TargetsJson`,
+              { headers }
+            );
+            if (schedRes.ok) {
+              const schedJson = await schedRes.json();
+              const activeJobs = schedJson.list || [];
+              const qLower = q.toLowerCase();
+              for (const job of activeJobs) {
+                let jobTargets = [];
+                try {
+                  jobTargets = JSON.parse(job.TargetsJson || '[]');
+                } catch {
+                  jobTargets = [];
+                }
+                const processed = (Number(job.SentCount) || 0) + (Number(job.FailedCount) || 0);
+                const remaining = jobTargets.slice(processed);
+                const schedWib = job.ScheduledAt
+                  ? getWibTimestampString(new Date(job.ScheduledAt))
+                  : getWibTimestampString();
+                for (let idx = 0; idx < remaining.length && ongoingRows.length < 50; idx++) {
+                  const t = remaining[idx];
+                  const tName = String(t.nama || 'Customer');
+                  const tPhone = normalizeWa(t.kontak);
+                  const tMp = String(t.marketplace || 'Master DB');
+                  const tPreview = renderTemplate(job.TemplateText || '', t);
+                  if (
+                    qLower &&
+                    !tName.toLowerCase().includes(qLower) &&
+                    !tPhone.includes(qLower) &&
+                    !tMp.toLowerCase().includes(qLower) &&
+                    !String(job.CampaignName || '').toLowerCase().includes(qLower)
+                  ) {
+                    continue;
+                  }
+                  ongoingRows.push({
+                    id: -((job.Id * 10000) + processed + idx + 1),
+                    phone: tPhone,
+                    nama: tName,
+                    marketplace: tMp,
+                    campaignName: job.CampaignName || 'Cloud Broadcast',
+                    preview: tPreview,
+                    channel: 'WAHA Broadcast (Cloud)',
+                    status: 'ONGOING',
+                    occurredAt: schedWib,
+                  });
+                }
+              }
+            }
+          } catch {
+            // Non-fatal ongoing merge
+          }
+        }
+
+        const mergedLogs = [...ongoingRows, ...logs];
         res.statusCode = 200;
         return res.end(
           JSON.stringify({
             ok: true,
-            logs,
-            totalRows: Number(logJson?.pageInfo?.totalRows || logs.length),
+            logs: mergedLogs,
+            totalRows: Number(logJson?.pageInfo?.totalRows || logs.length) + ongoingRows.length,
           })
         );
       }
@@ -479,6 +554,7 @@ export default async function handler(req, res) {
           customerId: body.customerId,
           nama: body.nama,
           kontak: body.kontak || body.phone,
+          marketplace: body.marketplace || body.sumberMarketplace || 'Master DB',
           campaignName: body.campaignName || 'Broadcast Langsung',
           preview: body.preview || body.text || '',
           mode: body.mode || 'browser',

@@ -30,6 +30,12 @@ import {
   Search,
   ChevronLeft,
   ChevronRight,
+  Plus,
+  Pencil,
+  Save,
+  Eye,
+  Loader2,
+  ChevronDown,
 } from 'lucide-react';
 import {
   MarketplaceCustomerRecord,
@@ -86,12 +92,15 @@ interface BroadcastSentLogRow {
   id: number;
   phone: string;
   nama: string;
+  marketplace: string;
   campaignName: string;
   preview: string;
   channel: string;
-  status: 'SENT' | 'FAILED' | string;
+  status: 'DELIVERED' | 'SENT' | 'FAILED' | 'ONGOING' | string;
   occurredAt: string;
 }
+
+const TEMPLATES_STORAGE_KEY = 'scentplus_broadcast_templates_v1';
 
 type AudienceSource = 'master-db' | 'import-file';
 
@@ -245,9 +254,61 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Template Studio + Media Image state
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(PRESET_TEMPLATES[0].id);
-  const [messageTemplate, setMessageTemplate] = useState<string>(PRESET_TEMPLATES[0].body);
+  // Template Studio + Media Image state (CRUD persisted in localStorage)
+  const [templates, setTemplates] = useState<BroadcastTemplate[]>(() => {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback to defaults
+    }
+    return PRESET_TEMPLATES;
+  });
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].id;
+      }
+    } catch {
+      // ignore
+    }
+    return PRESET_TEMPLATES[0].id;
+  });
+  const [messageTemplate, setMessageTemplate] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed[0].body;
+      }
+    } catch {
+      // ignore
+    }
+    return PRESET_TEMPLATES[0].body;
+  });
+  const [templateFormMode, setTemplateFormMode] = useState<'closed' | 'create' | 'edit'>('closed');
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [templateNameInput, setTemplateNameInput] = useState<string>('');
+  const [templateTagInput, setTemplateTagInput] = useState<string>('');
+  const [templateBodyInput, setTemplateBodyInput] = useState<string>('');
+  const [templateFeedback, setTemplateFeedback] = useState<string | null>(null);
+
+  // Searchable Variant Combobox state
+  const [varianSearchInput, setVarianSearchInput] = useState<string>('');
+  const [isVarianDropdownOpen, setIsVarianDropdownOpen] = useState<boolean>(false);
+  const varianDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  // Broadcast History filter & copywriting preview modal
+  const [logStatusFilter, setLogStatusFilter] = useState<'all' | 'DELIVERED' | 'ONGOING' | 'FAILED'>('all');
+  const [previewLogModal, setPreviewLogModal] = useState<BroadcastSentLogRow | null>(null);
+
   const [copiedTemplate, setCopiedTemplate] = useState<boolean>(false);
   const [broadcastMedia, setBroadcastMedia] = useState<BroadcastMedia | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
@@ -600,9 +661,109 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
   };
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(templates));
+    } catch {
+      // ignore quota error
+    }
+  }, [templates]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (varianDropdownRef.current && !varianDropdownRef.current.contains(e.target as Node)) {
+        setIsVarianDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
   const handleSelectPreset = (tpl: BroadcastTemplate) => {
     setSelectedTemplateId(tpl.id);
     setMessageTemplate(tpl.body);
+    setTemplateFormMode('closed');
+  };
+
+  const handleOpenCreateTemplate = () => {
+    setTemplateFormMode('create');
+    setEditingTemplateId(null);
+    setTemplateNameInput('');
+    setTemplateTagInput('Promo Baru');
+    setTemplateBodyInput(messageTemplate || '');
+  };
+
+  const handleOpenEditTemplate = (tpl: BroadcastTemplate) => {
+    setTemplateFormMode('edit');
+    setEditingTemplateId(tpl.id);
+    setTemplateNameInput(tpl.name);
+    setTemplateTagInput(tpl.tag || '');
+    setTemplateBodyInput(tpl.body);
+  };
+
+  const handleSaveTemplateForm = () => {
+    const cleanName = templateNameInput.trim();
+    const cleanBody = templateBodyInput.trim();
+    if (!cleanName || !cleanBody) return;
+
+    if (templateFormMode === 'edit' && editingTemplateId) {
+      setTemplates((prev) =>
+        prev.map((t) =>
+          t.id === editingTemplateId
+            ? { ...t, name: cleanName, tag: templateTagInput.trim() || 'Custom', body: cleanBody }
+            : t
+        )
+      );
+      if (selectedTemplateId === editingTemplateId) {
+        setMessageTemplate(cleanBody);
+      }
+      setTemplateFeedback(`Template "${cleanName}" berhasil diperbarui!`);
+    } else {
+      const newTpl: BroadcastTemplate = {
+        id: `custom-${Date.now()}`,
+        name: cleanName,
+        tag: templateTagInput.trim() || 'Custom',
+        body: cleanBody,
+      };
+      setTemplates((prev) => [newTpl, ...prev]);
+      setSelectedTemplateId(newTpl.id);
+      setMessageTemplate(newTpl.body);
+      setTemplateFeedback(`Template baru "${cleanName}" berhasil disimpan!`);
+    }
+    setTemplateFormMode('closed');
+    setEditingTemplateId(null);
+    setTimeout(() => setTemplateFeedback(null), 3000);
+  };
+
+  const handleQuickSaveActiveTemplate = () => {
+    const activeTpl = templates.find((t) => t.id === selectedTemplateId);
+    if (!activeTpl) return;
+    setTemplates((prev) =>
+      prev.map((t) => (t.id === activeTpl.id ? { ...t, body: messageTemplate } : t))
+    );
+    setTemplateFeedback(`Perubahan pada "${activeTpl.name}" tersimpan!`);
+    setTimeout(() => setTemplateFeedback(null), 2500);
+  };
+
+  const handleDeleteTemplate = (tpl: BroadcastTemplate) => {
+    if (templates.length <= 1) {
+      setTemplateFeedback('Minimal harus tersisa 1 template.');
+      setTimeout(() => setTemplateFeedback(null), 2500);
+      return;
+    }
+    if (!window.confirm(`Hapus template "${tpl.name}"?`)) return;
+    const remaining = templates.filter((t) => t.id !== tpl.id);
+    setTemplates(remaining);
+    if (selectedTemplateId === tpl.id && remaining[0]) {
+      setSelectedTemplateId(remaining[0].id);
+      setMessageTemplate(remaining[0].body);
+    }
+    if (editingTemplateId === tpl.id) {
+      setTemplateFormMode('closed');
+      setEditingTemplateId(null);
+    }
+    setTemplateFeedback(`Template "${tpl.name}" telah dihapus.`);
+    setTimeout(() => setTemplateFeedback(null), 2500);
   };
 
   // Open single contact directly in Live Chats & Inbox
@@ -731,9 +892,10 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               customerId: rec.id > 0 && audienceSource === 'master-db' ? rec.id : undefined,
               nama: rec.nama,
               kontak: rec.kontak,
+              marketplace: rec.sumberMarketplace || 'Master DB',
               campaignName:
                 scheduleCampaignName.trim() ||
-                PRESET_TEMPLATES.find((t) => t.id === selectedTemplateId)?.name ||
+                templates.find((t) => t.id === selectedTemplateId)?.name ||
                 'Broadcast Langsung',
               preview: rendered,
               mode: 'browser',
@@ -763,9 +925,10 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             customerId: rec.id > 0 && audienceSource === 'master-db' ? rec.id : undefined,
             nama: rec.nama,
             kontak: rec.kontak,
+            marketplace: rec.sumberMarketplace || 'Master DB',
             campaignName:
               scheduleCampaignName.trim() ||
-              PRESET_TEMPLATES.find((t) => t.id === selectedTemplateId)?.name ||
+              templates.find((t) => t.id === selectedTemplateId)?.name ||
               'Broadcast Langsung',
             preview: rendered,
             mode: 'browser',
@@ -907,22 +1070,73 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
   };
 
+  // Merge live ongoing browser batch items with NocoDB permanent & Cloud ongoing logs
+  const liveBrowserOngoingLogs: BroadcastSentLogRow[] = isSendingBatch
+    ? targets
+        .filter((t) => !sentIds.has(t.id))
+        .map((t, idx) => ({
+          id: -900000 - idx,
+          phone: t.kontak,
+          nama: t.nama,
+          marketplace: t.sumberMarketplace || 'Master DB',
+          campaignName:
+            scheduleCampaignName.trim() ||
+            templates.find((tpl) => tpl.id === selectedTemplateId)?.name ||
+            'Broadcast Langsung',
+          preview: renderTemplate(messageTemplate, t),
+          channel: 'WAHA Broadcast (Browser)',
+          status: 'ONGOING',
+          occurredAt: 'Sedang diproses...',
+        }))
+    : [];
+
+  const allCombinedLogs: BroadcastSentLogRow[] = [...liveBrowserOngoingLogs, ...sentLogs];
+  const logCounts = allCombinedLogs.reduce(
+    (acc, item) => {
+      const st = String(item.status || '').toUpperCase();
+      if (st === 'FAILED') acc.failed++;
+      else if (st === 'ONGOING') acc.ongoing++;
+      else acc.delivered++;
+      return acc;
+    },
+    { delivered: 0, ongoing: 0, failed: 0 }
+  );
+
+  const filteredSentLogs = allCombinedLogs.filter((item) => {
+    if (logStatusFilter === 'all') return true;
+    const st = String(item.status || '').toUpperCase();
+    if (logStatusFilter === 'DELIVERED') return st === 'DELIVERED' || st === 'SENT';
+    return st === logStatusFilter;
+  });
+
   const handleExportSentLogsCsv = () => {
-    if (sentLogs.length === 0) return;
-    const headers = ['Waktu Kirim (WIB)', 'Nama Customer', 'No WhatsApp', 'Campaign', 'Mode', 'Status', 'Preview Pesan'];
+    if (filteredSentLogs.length === 0) return;
+    const headers = [
+      'Nama Customer',
+      'No WhatsApp',
+      'Tanggal (WIB)',
+      'Marketplace',
+      'Keterangan Status',
+      'Campaign',
+      'Mode',
+      'Template Copywriting',
+    ];
     const csvLines = [
       headers.join(','),
-      ...sentLogs.map((l) =>
-        [
-          `"${String(l.occurredAt || '').replace(/"/g, '""')}"`,
+      ...filteredSentLogs.map((l) => {
+        const st = String(l.status || '').toUpperCase();
+        const statusLabel = st === 'FAILED' ? 'FAILED' : st === 'ONGOING' ? 'ONGOING' : 'DELIVERED';
+        return [
           `"${String(l.nama || '').replace(/"/g, '""')}"`,
           l.phone,
+          `"${String(l.occurredAt || '').replace(/"/g, '""')}"`,
+          `"${String(l.marketplace || '-').replace(/"/g, '""')}"`,
+          statusLabel,
           `"${String(l.campaignName || '').replace(/"/g, '""')}"`,
           `"${String(l.channel || '').replace(/"/g, '""')}"`,
-          l.status,
-          `"${String(l.preview || '').replace(/"/g, '""')}"`,
-        ].join(',')
-      ),
+          `"${String(l.preview || '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`,
+        ].join(',');
+      }),
     ];
     const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1308,18 +1522,122 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     ))}
                   </select>
 
-                  <select
-                    value={varian}
-                    onChange={(e) => setVarian(e.target.value)}
-                    className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
-                  >
-                    <option value="all">Semua Varian Parfum</option>
-                    {POPULAR_VARIANTS.map((v) => (
-                      <option key={v.value} value={v.value}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                  {/* Searchable Variant Combobox */}
+                  <div ref={varianDropdownRef} className="relative">
+                    <div className="relative flex items-center">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={
+                          isVarianDropdownOpen
+                            ? varianSearchInput
+                            : varian === 'all'
+                              ? ''
+                              : POPULAR_VARIANTS.find((v) => v.value === varian)?.label || varian
+                        }
+                        onFocus={() => {
+                          setIsVarianDropdownOpen(true);
+                          setVarianSearchInput(varian === 'all' ? '' : varian);
+                        }}
+                        onChange={(e) => {
+                          setVarianSearchInput(e.target.value);
+                          setIsVarianDropdownOpen(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const trimmed = varianSearchInput.trim();
+                            setVarian(trimmed ? trimmed : 'all');
+                            setIsVarianDropdownOpen(false);
+                          } else if (e.key === 'Escape') {
+                            setIsVarianDropdownOpen(false);
+                          }
+                        }}
+                        placeholder="Cari varian parfum (cth: HRNY, Stay, Warm)..."
+                        className="w-full pl-8 pr-8 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                      />
+                      {varian !== 'all' || varianSearchInput ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVarian('all');
+                            setVarianSearchInput('');
+                            setIsVarianDropdownOpen(false);
+                          }}
+                          className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600"
+                          title="Reset filter varian"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+                      )}
+                    </div>
+
+                    {isVarianDropdownOpen && (
+                      <div className="absolute z-30 mt-1 w-full max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg py-1 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVarian('all');
+                            setVarianSearchInput('');
+                            setIsVarianDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between ${
+                            varian === 'all' ? 'bg-emerald-50 text-[#127a60] font-bold' : 'text-slate-700'
+                          }`}
+                        >
+                          <span>Semua Varian Parfum</span>
+                          {varian === 'all' && <Check className="w-3.5 h-3.5" />}
+                        </button>
+
+                        {varianSearchInput.trim() !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVarian(varianSearchInput.trim());
+                              setIsVarianDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2 bg-emerald-50/60 hover:bg-emerald-100/70 text-[#127a60] font-semibold border-y border-emerald-100 flex items-center gap-1.5"
+                          >
+                            <Search className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              Cari bebas varian: &ldquo;{varianSearchInput.trim()}&rdquo;
+                            </span>
+                          </button>
+                        )}
+
+                        {POPULAR_VARIANTS.filter((v) => {
+                          const q = varianSearchInput.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            v.label.toLowerCase().includes(q) || v.value.toLowerCase().includes(q)
+                          );
+                        }).map((v) => {
+                          const isSelected = varian === v.value;
+                          return (
+                            <button
+                              key={v.value}
+                              type="button"
+                              onClick={() => {
+                                setVarian(v.value);
+                                setVarianSearchInput(v.label);
+                                setIsVarianDropdownOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between ${
+                                isSelected
+                                  ? 'bg-emerald-50 text-[#127a60] font-bold'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              <span className="truncate">{v.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                   <div className="flex items-center gap-2">
                     <select
@@ -1527,24 +1845,163 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_TEMPLATES.map((tpl) => {
-                const active = selectedTemplateId === tpl.id;
-                return (
+            {/* Template Manager Toolbar + Pills (Create, Save, Edit, Delete) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-3xs font-bold uppercase tracking-wider text-slate-500">
+                  Template Tersimpan ({templates.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {templates.find((t) => t.id === selectedTemplateId)?.body !== messageTemplate && (
+                    <button
+                      type="button"
+                      onClick={handleQuickSaveActiveTemplate}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-3xs font-bold transition"
+                    >
+                      <Save className="w-3 h-3" />
+                      <span>Simpan Perubahan</span>
+                    </button>
+                  )}
                   <button
-                    key={tpl.id}
                     type="button"
-                    onClick={() => handleSelectPreset(tpl)}
-                    className={`px-2.5 py-1.5 rounded-xl text-2xs font-semibold border transition ${
-                      active
-                        ? 'bg-[#127a60] text-white border-[#127a60]'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
+                    onClick={handleOpenCreateTemplate}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#127a60] border border-emerald-200 text-3xs font-bold transition"
                   >
-                    {tpl.name}
+                    <Plus className="w-3 h-3" />
+                    <span>Buat Template Baru</span>
                   </button>
-                );
-              })}
+                </div>
+              </div>
+
+              {templateFeedback && (
+                <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-3xs font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{templateFeedback}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1.5">
+                {templates.map((tpl) => {
+                  const active = selectedTemplateId === tpl.id;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className={`inline-flex items-center rounded-xl border transition overflow-hidden ${
+                        active
+                          ? 'bg-[#127a60] text-white border-[#127a60]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPreset(tpl)}
+                        className="px-2.5 py-1.5 text-2xs font-semibold text-left"
+                        title={tpl.tag ? `${tpl.name} (${tpl.tag})` : tpl.name}
+                      >
+                        {tpl.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditTemplate(tpl)}
+                        className={`p-1.5 transition ${
+                          active
+                            ? 'hover:bg-white/15 text-emerald-100 hover:text-white'
+                            : 'hover:bg-slate-200 text-slate-400 hover:text-slate-700'
+                        }`}
+                        title={`Edit template "${tpl.name}"`}
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(tpl)}
+                        className={`p-1.5 pr-2 transition ${
+                          active
+                            ? 'hover:bg-rose-500/40 text-emerald-100 hover:text-white'
+                            : 'hover:bg-rose-100 text-slate-400 hover:text-rose-600'
+                        }`}
+                        title={`Hapus template "${tpl.name}"`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Inline Create / Edit Template Form */}
+              {templateFormMode !== 'closed' && (
+                <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-2xs font-bold text-emerald-900">
+                      {templateFormMode === 'edit' ? 'Edit Template Broadcast' : 'Buat Template Broadcast Baru'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTemplateFormMode('closed')}
+                      className="p-1 rounded-lg hover:bg-emerald-100 text-slate-500"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={templateNameInput}
+                      onChange={(e) => setTemplateNameInput(e.target.value)}
+                      placeholder="Nama template (cth: Promo Payday Mei)..."
+                      className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-[#127a60]"
+                    />
+                    <input
+                      type="text"
+                      value={templateTagInput}
+                      onChange={(e) => setTemplateTagInput(e.target.value)}
+                      placeholder="Tag / Kategori (opsional, cth: Flash Sale)..."
+                      className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-[#127a60]"
+                    />
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={templateBodyInput}
+                    onChange={(e) => setTemplateBodyInput(e.target.value)}
+                    placeholder="Tulis copywriting broadcast di sini... Bisa pakai {nama}, {varian}, {marketplace}, {provinsi}"
+                    className="w-full p-2.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-[#127a60] leading-relaxed"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1 text-3xs text-slate-500">
+                      <span>Sisipkan:</span>
+                      {['{nama}', '{varian}', '{marketplace}', '{provinsi}'].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setTemplateBodyInput((prev) => `${prev}${v}`)}
+                          className="px-1.5 py-0.5 rounded bg-white hover:bg-emerald-100 text-slate-700 border border-slate-200 font-mono transition"
+                        >
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTemplateFormMode('closed')}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-2xs font-semibold"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!templateNameInput.trim() || !templateBodyInput.trim()}
+                        onClick={handleSaveTemplateForm}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#127a60] hover:bg-[#0D5C48] text-white text-2xs font-bold disabled:opacity-40 transition"
+                      >
+                        <Save className="w-3 h-3" />
+                        <span>{templateFormMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Template'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <textarea
@@ -1555,14 +2012,16 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
             />
 
             <div className="flex flex-wrap items-center gap-1.5 text-3xs text-slate-500">
-              <span>Variabel otomatis:</span>
+              <span>Klik untuk sisipkan variabel:</span>
               {['{nama}', '{varian}', '{marketplace}', '{provinsi}'].map((v) => (
-                <code
+                <button
                   key={v}
-                  className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono"
+                  type="button"
+                  onClick={() => setMessageTemplate((prev) => `${prev}${v}`)}
+                  className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-emerald-50 hover:text-[#127a60] text-slate-700 font-mono transition"
                 >
                   {v}
-                </code>
+                </button>
               ))}
             </div>
           </div>
@@ -2237,120 +2696,265 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
       </div>
       {/* Step 5: Permanent Broadcast Sent Audit Log (Riwayat Terkirim — Solusi #2 Mas Tri) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-[#127a60]" />
-            <div>
-              <h3 className="text-xs font-bold text-slate-900">
-                5. Riwayat Broadcast Terkirim · Audit Log Permanen ({formatNumber(sentLogsTotal)})
-              </h3>
-              <p className="text-3xs text-slate-500">
-                Tersimpan permanen di database NocoDB — tidak hilang walau browser ditutup atau laptop mati
-              </p>
+        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-[#127a60]" />
+              <div>
+                <h3 className="text-xs font-bold text-slate-900">
+                  5. Riwayat Broadcast · Audit Log Permanen ({formatNumber(sentLogsTotal + liveBrowserOngoingLogs.length)})
+                </h3>
+                <p className="text-3xs text-slate-500">
+                  Lengkap dengan Nama, Nomor WA, Tanggal, Marketplace, Status (Delivered / Ongoing / Failed), &amp; Template Copywriting
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={logSearchInput}
+                  onChange={(e) => setLogSearchInput(e.target.value)}
+                  placeholder="Cari nama / No. WA / marketplace..."
+                  className="pl-8 pr-2.5 py-1 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-[#127a60] w-52"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportSentLogsCsv}
+                disabled={filteredSentLogs.length === 0}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-2xs font-semibold disabled:opacity-40"
+              >
+                <Download className="w-3 h-3" />
+                <span>Export CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => loadSentLogs(false)}
+                disabled={isLoadingLogs}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-2xs font-semibold"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoadingLogs ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={logSearchInput}
-                onChange={(e) => setLogSearchInput(e.target.value)}
-                placeholder="Cari nama / No. WA..."
-                className="pl-8 pr-2.5 py-1 text-2xs rounded-lg border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-[#127a60] w-44"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportSentLogsCsv}
-              disabled={sentLogs.length === 0}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-2xs font-semibold disabled:opacity-40"
-            >
-              <Download className="w-3 h-3" />
-              <span>Export Log</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => loadSentLogs(false)}
-              disabled={isLoadingLogs}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-2xs font-semibold"
-            >
-              <RefreshCw className={`w-3 h-3 ${isLoadingLogs ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
+          {/* Status Filter Pills: Semua / Delivered / Ongoing / Failed */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'Semua', count: allCombinedLogs.length, activeCls: 'bg-slate-800 text-white border-slate-800' },
+                { id: 'DELIVERED', label: 'Delivered', count: logCounts.delivered, activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                { id: 'ONGOING', label: 'Ongoing', count: logCounts.ongoing, activeCls: 'bg-amber-500 text-white border-amber-500' },
+                { id: 'FAILED', label: 'Failed', count: logCounts.failed, activeCls: 'bg-rose-600 text-white border-rose-600' },
+              ] as const
+            ).map((pill) => {
+              const isActive = logStatusFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setLogStatusFilter(pill.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-3xs font-bold border transition ${
+                    isActive
+                      ? pill.activeCls
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full font-mono ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {sentLogs.length === 0 ? (
+        {filteredSentLogs.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">
             {isLoadingLogs
               ? 'Memuat riwayat broadcast dari NocoDB...'
-              : 'Belum ada riwayat broadcast tercatat. Setiap pesan yang dikirim via Cloud maupun Browser mulai sekarang otomatis tercatat permanen di sini.'}
+              : 'Belum ada riwayat broadcast sesuai filter ini. Setiap pesan yang dikirim via Cloud maupun Browser otomatis tercatat permanen di sini.'}
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
-            <table className="w-full text-left border-collapse min-w-[760px]">
+          <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+            <table className="w-full text-left border-collapse min-w-[920px]">
               <thead className="sticky top-0 bg-slate-50 z-10">
                 <tr className="border-b border-slate-200/80 text-3xs uppercase tracking-wider text-slate-500 font-semibold">
-                  <th className="py-2.5 px-4">Waktu (WIB)</th>
-                  <th className="py-2.5 px-3">Customer &amp; WhatsApp</th>
-                  <th className="py-2.5 px-3">Campaign &amp; Pesan</th>
-                  <th className="py-2.5 px-3">Mode</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
+                  <th className="py-2.5 px-4">Nama</th>
+                  <th className="py-2.5 px-3">Nomor WA</th>
+                  <th className="py-2.5 px-3">Tanggal (WIB)</th>
+                  <th className="py-2.5 px-3">Marketplace</th>
+                  <th className="py-2.5 px-3">Keterangan Status</th>
+                  <th className="py-2.5 px-4">Template Copywriting</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {sentLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-4 font-mono text-2xs text-slate-600 whitespace-nowrap">
-                      {log.occurredAt || '-'}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="font-semibold text-slate-900">{log.nama}</div>
-                      <div className="text-2xs font-mono text-slate-500">{log.phone}</div>
-                    </td>
-                    <td className="py-2.5 px-3 max-w-[300px]">
-                      <div className="text-2xs font-semibold text-slate-800 truncate">
-                        {log.campaignName}
-                      </div>
-                      <div className="text-3xs text-slate-500 truncate" title={log.preview}>
-                        {log.preview || '-'}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-3xs font-semibold border ${
-                          log.channel.includes('Cloud')
-                            ? 'bg-sky-50 text-sky-800 border-sky-200'
-                            : 'bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {log.channel.includes('Cloud') ? 'Cloud Server' : 'Browser'}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                      {log.status === 'SENT' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-3xs font-bold">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Terkirim</span>
+                {filteredSentLogs.map((log) => {
+                  const st = String(log.status || '').toUpperCase();
+                  const isFailed = st === 'FAILED';
+                  const isOngoing = st === 'ONGOING';
+                  const mpLower = String(log.marketplace || '').toLowerCase();
+                  const mpBadgeCls = mpLower.includes('shopee')
+                    ? 'bg-orange-50 text-orange-700 border-orange-200'
+                    : mpLower.includes('tiktok')
+                      ? 'bg-slate-900 text-white border-slate-800'
+                      : mpLower.includes('wa') || mpLower.includes('whatsapp')
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : mpLower.includes('tokopedia')
+                          ? 'bg-green-50 text-green-700 border-green-200'
+                          : mpLower.includes('lazada')
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200';
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-50/70 transition">
+                      <td className="py-2.5 px-4">
+                        <div className="font-semibold text-slate-900">{log.nama}</div>
+                        <div className="text-3xs text-slate-400">
+                          {log.channel.includes('Cloud') ? 'Cloud Server' : 'Browser'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-2xs text-slate-700 whitespace-nowrap">
+                        {log.phone || '-'}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-2xs text-slate-600 whitespace-nowrap">
+                        {log.occurredAt || '-'}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-3xs font-bold border ${mpBadgeCls}`}
+                        >
+                          {log.marketplace || '-'}
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-3xs font-bold">
-                          <AlertCircle className="w-3 h-3" />
-                          <span>Gagal</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {isFailed ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-3xs font-bold">
+                            <AlertCircle className="w-3 h-3" />
+                            <span>Failed</span>
+                          </span>
+                        ) : isOngoing ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-3xs font-bold">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>Ongoing</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-3xs font-bold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Delivered</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 max-w-[300px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-2xs font-semibold text-slate-800 truncate">
+                              {log.campaignName}
+                            </div>
+                            <div className="text-3xs text-slate-500 truncate" title={log.preview}>
+                              {log.preview || '-'}
+                            </div>
+                          </div>
+                          {log.preview && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewLogModal(log)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-[#127a60] text-3xs font-semibold shrink-0 transition"
+                              title="Lihat teks copywriting lengkap"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>Lihat</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {/* Modal Preview Template Copywriting dari Riwayat */}
+      {previewLogModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewLogModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div>
+                <h4 className="text-xs font-bold text-slate-900">
+                  Template Copywriting Terkirim
+                </h4>
+                <p className="text-3xs text-slate-500">
+                  {previewLogModal.nama} ({previewLogModal.phone}) · {previewLogModal.marketplace} ·{' '}
+                  {previewLogModal.occurredAt}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewLogModal(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-200/70 text-slate-500"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="text-2xs font-bold text-slate-700">
+                Campaign / Template: <span className="text-[#127a60]">{previewLogModal.campaignName}</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#EFEAE2] border border-slate-200/80">
+                <div className="bg-[#D9FDD3] rounded-xl p-3 text-xs text-slate-900 whitespace-pre-wrap leading-relaxed border border-emerald-200/60">
+                  {previewLogModal.preview}
+                </div>
+              </div>
+            </div>
+            <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(previewLogModal.preview);
+                  setTemplateFeedback('Teks copywriting disalin ke clipboard!');
+                  setTimeout(() => setTemplateFeedback(null), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-2xs font-semibold"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Teks</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMessageTemplate(previewLogModal.preview);
+                  setPreviewLogModal(null);
+                  setTemplateFeedback('Teks copywriting dimuat ke editor broadcast!');
+                  setTimeout(() => setTemplateFeedback(null), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#127a60] hover:bg-[#0D5C48] text-white text-2xs font-bold"
+              >
+                <span>Gunakan di Editor</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
