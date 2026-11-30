@@ -39,10 +39,16 @@ export default async function handler(req, res) {
           method: 'POST',
           headers,
         }).catch(() => null);
-        await fetch(`${baseUrl}/api/sessions/default/restart`, {
-          method: 'POST',
-          headers,
-        }).catch(() => null);
+        await new Promise((r) => setTimeout(r, 1500));
+        const afterLogout = await fetch(`${baseUrl}/api/sessions/default`, { headers }).catch(() => null);
+        const afterJson = afterLogout && afterLogout.ok ? await afterLogout.json().catch(() => null) : null;
+        if (!afterJson || afterJson.status === 'STOPPED' || afterJson.status === 'FAILED') {
+          await fetch(`${baseUrl}/api/sessions/default/start`, {
+            method: 'POST',
+            headers,
+          }).catch(() => null);
+        }
+        await new Promise((r) => setTimeout(r, 2000));
       } else if (action === 'restart') {
         await fetch(`${baseUrl}/api/sessions/default/restart`, {
           method: 'POST',
@@ -88,13 +94,13 @@ export default async function handler(req, res) {
 
     let session = sRes.ok ? await sRes.json() : { status: 'STOPPED', me: null };
 
-    // Auto-recover if previous unscanned QR expired (FAILED or STOPPED)
-    if (session.status === 'FAILED' || session.status === 'STOPPED') {
-      await fetch(`${baseUrl}/api/sessions/default/restart`, {
+    // Auto-start only if unlinked session is stopped (avoid infinite restart loop on stale FAILED credentials)
+    if (session.status === 'STOPPED' && !session.me) {
+      await fetch(`${baseUrl}/api/sessions/default/start`, {
         method: 'POST',
         headers,
       }).catch(() => null);
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, 2000));
       const retryRes = await fetch(`${baseUrl}/api/sessions/default`, { headers });
       if (retryRes.ok) {
         session = await retryRes.json();

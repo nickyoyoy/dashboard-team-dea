@@ -1147,6 +1147,16 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
               alt="QR Code WhatsApp Business Tri"
               className="w-60 h-60 rounded-xl shadow-sm bg-white p-2"
             />
+          ) : session.status === 'FAILED' || session.status === 'STOPPED' ? (
+            <div className="flex flex-col items-center gap-2.5 px-4 text-xs text-slate-600 max-w-[240px]">
+              <AlertCircle className="w-7 h-7 text-amber-500" />
+              <span className="font-semibold text-slate-800">
+                Sesi WA Sebelumnya Terputus ({session.status})
+              </span>
+              <span className="text-2xs text-slate-500 leading-relaxed">
+                Klik tombol <strong>Reset &amp; Buat QR Baru</strong> di bawah untuk membersihkan sesi lama dan memunculkan QR Code baru.
+              </span>
+            </div>
           ) : (
             <div className="flex flex-col items-center gap-2 text-xs text-slate-500">
               <RefreshCw className="w-6 h-6 animate-spin text-[#127a60]" />
@@ -1172,7 +1182,7 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
           </p>
         </div>
 
-        <div className="mt-4 flex items-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={fetchSession}
@@ -1185,9 +1195,17 @@ export const LiveChatsModule: React.FC<LiveChatsModuleProps> = ({
             type="button"
             disabled={isSessionActionLoading}
             onClick={() => handleSessionAction('restart')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition disabled:opacity-50"
           >
             <span>Restart Sesi WA</span>
+          </button>
+          <button
+            type="button"
+            disabled={isSessionActionLoading}
+            onClick={() => handleSessionAction('logout')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#127a60] hover:bg-[#0D5C48] text-white text-xs font-semibold transition disabled:opacity-50"
+          >
+            <span>{isSessionActionLoading ? 'Memproses...' : 'Reset & Buat QR Baru'}</span>
           </button>
         </div>
       </div>
