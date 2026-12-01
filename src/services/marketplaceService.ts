@@ -17,7 +17,29 @@ export interface MarketplaceCustomerRecord {
 
 export type BuyerTypeFilter = 'all' | 'retail' | 'reseller';
 export type LifecycleFilter = 'all' | 'new_buyer' | 'repeat_buyer' | 'loyal_buyer';
+export type FrequencyFilter =
+  | 'all'
+  | '1'
+  | '2'
+  | '3'
+  | '2_3'
+  | '4_5'
+  | '5_plus'
+  | '10_plus'
+  | 'custom';
 export type BroadcastStatusFilter = 'all' | 'never' | '7d' | '14d' | '30d' | 'blasted_only';
+
+export const FREQUENCY_OPTIONS: { value: FrequencyFilter; label: string }[] = [
+  { value: 'all', label: 'Frekuensi Order: Semua' },
+  { value: '1', label: '1x Order (Baru Beli 1x)' },
+  { value: '2', label: '2x Order' },
+  { value: '3', label: '3x Order' },
+  { value: '2_3', label: '2 – 3x Order (Repeat)' },
+  { value: '4_5', label: '4 – 5x Order (Loyal)' },
+  { value: '5_plus', label: '≥ 5x Order (Super Loyal)' },
+  { value: '10_plus', label: '≥ 10x Order (VIP / Rutin)' },
+  { value: 'custom', label: 'Custom Min – Max Order...' },
+];
 
 export type TahunFilter =
   | 'all'
@@ -50,6 +72,9 @@ export interface MarketplaceQueryParams {
   q: string;
   buyerType?: BuyerTypeFilter;
   lifecycle?: LifecycleFilter;
+  frequency?: FrequencyFilter;
+  minOrders?: number;
+  maxOrders?: number;
   excludeBlasted?: BroadcastStatusFilter;
   offset?: number;
 }
@@ -188,6 +213,17 @@ export async function queryMarketplaceCustomers(
   if (params.tier !== 'all') qs.set('tier', params.tier);
   if (params.buyerType && params.buyerType !== 'all') qs.set('buyerType', params.buyerType);
   if (params.lifecycle && params.lifecycle !== 'all') qs.set('lifecycle', params.lifecycle);
+  if (params.frequency && params.frequency !== 'all') {
+    qs.set('frequency', params.frequency);
+    if (params.frequency === 'custom') {
+      if (typeof params.minOrders === 'number' && !isNaN(params.minOrders)) {
+        qs.set('minOrders', String(params.minOrders));
+      }
+      if (typeof params.maxOrders === 'number' && !isNaN(params.maxOrders)) {
+        qs.set('maxOrders', String(params.maxOrders));
+      }
+    }
+  }
   if (params.excludeBlasted && params.excludeBlasted !== 'all') {
     qs.set('excludeBlasted', params.excludeBlasted);
   }

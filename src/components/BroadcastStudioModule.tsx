@@ -42,11 +42,13 @@ import {
   TahunFilter,
   TierFilter,
   BuyerTypeFilter,
+  FrequencyFilter,
   BroadcastStatusFilter,
   SortOption,
   INDONESIA_PROVINCES,
   POPULAR_VARIANTS,
   MARKETPLACE_OPTIONS,
+  FREQUENCY_OPTIONS,
   queryMarketplaceCustomers,
   getSpendTierBadge,
 } from '../services/marketplaceService';
@@ -226,6 +228,11 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   const [tahun, setTahun] = useState<TahunFilter>('loyal');
   const [tier, setTier] = useState<TierFilter>('all');
   const [buyerType, setBuyerType] = useState<BuyerTypeFilter>('all');
+  const [frequency, setFrequency] = useState<FrequencyFilter>('all');
+  const [freqMinInput, setFreqMinInput] = useState<string>('');
+  const [freqMaxInput, setFreqMaxInput] = useState<string>('');
+  const [debouncedFreqMin, setDebouncedFreqMin] = useState<number | undefined>(undefined);
+  const [debouncedFreqMax, setDebouncedFreqMax] = useState<number | undefined>(undefined);
   const [excludeBlasted, setExcludeBlasted] = useState<BroadcastStatusFilter>('30d');
   const [marketplace, setMarketplace] = useState<string>('all');
   const [provinsi, setProvinsi] = useState<string>('all');
@@ -395,6 +402,16 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     return remMins > 0 ? `± ${hrs} jam ${remMins} mnt` : `± ${hrs} jam`;
   };
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const pMin = parseInt(freqMinInput.replace(/[^0-9]/g, ''), 10);
+      const pMax = parseInt(freqMaxInput.replace(/[^0-9]/g, ''), 10);
+      setDebouncedFreqMin(!isNaN(pMin) ? pMin : undefined);
+      setDebouncedFreqMax(!isNaN(pMax) ? pMax : undefined);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [freqMinInput, freqMaxInput]);
+
   const loadTargets = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
@@ -406,6 +423,9 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
         tahun,
         tier,
         buyerType,
+        frequency,
+        minOrders: frequency === 'custom' ? debouncedFreqMin : undefined,
+        maxOrders: frequency === 'custom' ? debouncedFreqMax : undefined,
         excludeBlasted,
         marketplace,
         provinsi,
@@ -419,11 +439,38 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [batchPage, batchLimit, sort, tahun, tier, buyerType, excludeBlasted, marketplace, provinsi, varian]);
+  }, [
+    batchPage,
+    batchLimit,
+    sort,
+    tahun,
+    tier,
+    buyerType,
+    frequency,
+    debouncedFreqMin,
+    debouncedFreqMax,
+    excludeBlasted,
+    marketplace,
+    provinsi,
+    varian,
+  ]);
 
   useEffect(() => {
     setBatchPage(0);
-  }, [batchLimit, sort, tahun, tier, buyerType, excludeBlasted, marketplace, provinsi, varian]);
+  }, [
+    batchLimit,
+    sort,
+    tahun,
+    tier,
+    buyerType,
+    frequency,
+    debouncedFreqMin,
+    debouncedFreqMax,
+    excludeBlasted,
+    marketplace,
+    provinsi,
+    varian,
+  ]);
 
   useEffect(() => {
     loadTargets();
@@ -1492,6 +1539,42 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     <option value="retail">B2C Retail (End-User)</option>
                     <option value="reseller">B2B Reseller (≥ 15 pcs/order)</option>
                   </select>
+
+                  {/* Filter Frekuensi Order (Preset + Custom Min-Max) */}
+                  <div className="space-y-1.5">
+                    <select
+                      aria-label="Filter Frekuensi Order"
+                      value={frequency}
+                      onChange={(e) => setFrequency(e.target.value as FrequencyFilter)}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                    >
+                      {FREQUENCY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {frequency === 'custom' && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={freqMinInput}
+                          onChange={(e) => setFreqMinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                          placeholder="Min order (cth: 2)"
+                          className="w-full px-2.5 py-1.5 text-2xs font-mono rounded-lg border border-emerald-200 bg-emerald-50/40 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#127a60]"
+                        />
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={freqMaxInput}
+                          onChange={(e) => setFreqMaxInput(e.target.value.replace(/[^0-9]/g, ''))}
+                          placeholder="Max order (cth: 8)"
+                          className="w-full px-2.5 py-1.5 text-2xs font-mono rounded-lg border border-emerald-200 bg-emerald-50/40 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#127a60]"
+                        />
+                      </div>
+                    )}
+                  </div>
 
                   <select
                     aria-label="Filter Channel & Marketplace"

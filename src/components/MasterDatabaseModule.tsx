@@ -34,11 +34,13 @@ import {
   TierFilter,
   BuyerTypeFilter,
   LifecycleFilter,
+  FrequencyFilter,
   SortOption,
   MASTER_DB_STATS,
   INDONESIA_PROVINCES,
   POPULAR_VARIANTS,
   MARKETPLACE_OPTIONS,
+  FREQUENCY_OPTIONS,
   WacommerceSyncStatus,
   queryMarketplaceCustomers,
   fetchWacommerceSyncStatus,
@@ -73,6 +75,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const [tier, setTier] = useState<TierFilter>('all');
   const [buyerType, setBuyerType] = useState<BuyerTypeFilter>('all');
   const [lifecycle, setLifecycle] = useState<LifecycleFilter>('all');
+  const [frequency, setFrequency] = useState<FrequencyFilter>('all');
+  const [freqMinInput, setFreqMinInput] = useState<string>('');
+  const [freqMaxInput, setFreqMaxInput] = useState<string>('');
+  const [debouncedFreqMin, setDebouncedFreqMin] = useState<number | undefined>(undefined);
+  const [debouncedFreqMax, setDebouncedFreqMax] = useState<number | undefined>(undefined);
   const [marketplace, setMarketplace] = useState<string>('all');
   const [provinsi, setProvinsi] = useState<string>('all');
   const [varian, setVarian] = useState<string>('all');
@@ -116,6 +123,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     setTier(preset.tier ?? 'all');
     setBuyerType(preset.buyerType ?? 'all');
     setLifecycle(preset.lifecycle ?? 'all');
+    setFrequency('all');
+    setFreqMinInput('');
+    setFreqMaxInput('');
+    setDebouncedFreqMin(undefined);
+    setDebouncedFreqMax(undefined);
     setMarketplace('all');
     setProvinsi('all');
     setVarian('all');
@@ -207,6 +219,18 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  // Debounce custom frequency range (350ms)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const pMin = parseInt(freqMinInput.replace(/[^0-9]/g, ''), 10);
+      const pMax = parseInt(freqMaxInput.replace(/[^0-9]/g, ''), 10);
+      setDebouncedFreqMin(!isNaN(pMin) ? pMin : undefined);
+      setDebouncedFreqMax(!isNaN(pMax) ? pMax : undefined);
+      setPage(0);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [freqMinInput, freqMaxInput]);
+
   const effectiveVarian = customVarian.trim() ? customVarian.trim() : varian;
 
   const loadData = useCallback(async () => {
@@ -228,6 +252,9 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           tier,
           buyerType,
           lifecycle,
+          frequency,
+          minOrders: frequency === 'custom' ? debouncedFreqMin : undefined,
+          maxOrders: frequency === 'custom' ? debouncedFreqMax : undefined,
           marketplace,
           provinsi,
           varian: effectiveVarian,
@@ -246,7 +273,22 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [page, pageSize, sort, tahun, tier, buyerType, lifecycle, marketplace, provinsi, effectiveVarian, debouncedQuery]);
+  }, [
+    page,
+    pageSize,
+    sort,
+    tahun,
+    tier,
+    buyerType,
+    lifecycle,
+    frequency,
+    debouncedFreqMin,
+    debouncedFreqMax,
+    marketplace,
+    provinsi,
+    effectiveVarian,
+    debouncedQuery,
+  ]);
 
   useEffect(() => {
     loadData();
@@ -262,6 +304,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     setTier('all');
     setBuyerType('all');
     setLifecycle('all');
+    setFrequency('all');
+    setFreqMinInput('');
+    setFreqMaxInput('');
+    setDebouncedFreqMin(undefined);
+    setDebouncedFreqMax(undefined);
     setMarketplace('all');
     setProvinsi('all');
     setVarian('all');
@@ -276,6 +323,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     tier !== 'all' ||
     buyerType !== 'all' ||
     lifecycle !== 'all' ||
+    frequency !== 'all' ||
     marketplace !== 'all' ||
     provinsi !== 'all' ||
     effectiveVarian !== 'all' ||
@@ -326,6 +374,11 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
           sort,
           tahun,
           tier,
+          buyerType,
+          lifecycle,
+          frequency,
+          minOrders: frequency === 'custom' ? debouncedFreqMin : undefined,
+          maxOrders: frequency === 'custom' ? debouncedFreqMax : undefined,
           marketplace,
           provinsi,
           varian: effectiveVarian,
@@ -590,6 +643,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               marketplace !== 'all',
               buyerType !== 'all',
               lifecycle !== 'all',
+              frequency !== 'all',
               provinsi !== 'all',
               effectiveVarian !== 'all',
             ].filter(Boolean).length;
@@ -726,6 +780,45 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               <option value="repeat_buyer">Repeat Buyer (2–3x Order)</option>
               <option value="loyal_buyer">Loyal / Power Buyer (≥ 4x Order)</option>
             </select>
+
+            {/* Frekuensi Order (Preset + Custom Min-Max) */}
+            <div className="space-y-1.5">
+              <select
+                aria-label="Filter Frekuensi Order"
+                value={frequency}
+                onChange={(e) => {
+                  setFrequency(e.target.value as FrequencyFilter);
+                  setPage(0);
+                }}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+              >
+                {FREQUENCY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {frequency === 'custom' && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={freqMinInput}
+                    onChange={(e) => setFreqMinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="Min order (cth: 2)"
+                    className="w-full px-2.5 py-1.5 text-2xs font-mono rounded-lg border border-emerald-200 bg-emerald-50/40 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#127a60]"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={freqMaxInput}
+                    onChange={(e) => setFreqMaxInput(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="Max order (cth: 8)"
+                    className="w-full px-2.5 py-1.5 text-2xs font-mono rounded-lg border border-emerald-200 bg-emerald-50/40 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#127a60]"
+                  />
+                </div>
+              )}
+            </div>
 
             {/* Provinsi */}
             <select

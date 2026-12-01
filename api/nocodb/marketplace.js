@@ -532,6 +532,39 @@ function buildNocoWhere(params) {
     clauses.push(`(Total Order,ge,4)`);
   }
 
+  const frequency = (params.get('frequency') || '').trim().toLowerCase();
+  if (frequency && frequency !== 'all') {
+    if (frequency === '1') {
+      clauses.push(`(Total Order,eq,1)`);
+    } else if (frequency === '2') {
+      clauses.push(`(Total Order,eq,2)`);
+    } else if (frequency === '3') {
+      clauses.push(`(Total Order,eq,3)`);
+    } else if (frequency === '2_3') {
+      clauses.push(`(Total Order,ge,2)`);
+      clauses.push(`(Total Order,le,3)`);
+    } else if (frequency === '4_5') {
+      clauses.push(`(Total Order,ge,4)`);
+      clauses.push(`(Total Order,le,5)`);
+    } else if (frequency === '5_plus') {
+      clauses.push(`(Total Order,ge,5)`);
+    } else if (frequency === '10_plus') {
+      clauses.push(`(Total Order,ge,10)`);
+    } else if (frequency === 'custom') {
+      const rawMin = parseInt(params.get('minOrders') || '', 10);
+      const rawMax = parseInt(params.get('maxOrders') || '', 10);
+      let minVal = !isNaN(rawMin) && rawMin >= 0 ? rawMin : null;
+      let maxVal = !isNaN(rawMax) && rawMax >= 0 ? rawMax : null;
+      if (minVal !== null && maxVal !== null && minVal > maxVal) {
+        const tmp = minVal;
+        minVal = maxVal;
+        maxVal = tmp;
+      }
+      if (minVal !== null) clauses.push(`(Total Order,ge,${minVal})`);
+      if (maxVal !== null) clauses.push(`(Total Order,le,${maxVal})`);
+    }
+  }
+
   const marketplace = sanitizeWhereVal(params.get('marketplace'));
   if (marketplace && marketplace !== 'all') {
     if (marketplace === '__MARKETPLACE_ONLY__') {
