@@ -50,7 +50,11 @@ import {
 } from '../services/marketplaceService';
 import {
   CdpOverviewResponse,
+  CdpRefillRadarItem,
+  RefillWindowFilter,
+  RefillSortOption,
   fetchCdpOverview,
+  fetchRefillRadar,
   triggerCdpSync,
 } from '../services/cdpService';
 import { Customer360Drawer } from './Customer360Drawer';
@@ -112,6 +116,21 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   // CDP Overview & Customer 360° Drawer state
   const [cdpOverview, setCdpOverview] = useState<CdpOverviewResponse | null>(null);
   const [selected360, setSelected360] = useState<{ phone: string; name: string } | null>(null);
+
+  // Lazy-loaded Paginated Refill Radar state (only fetches when tab 'refill' is active)
+  const [refillRows, setRefillRows] = useState<CdpRefillRadarItem[]>([]);
+  const [refillTotalRows, setRefillTotalRows] = useState<number>(0);
+  const [refillTodayWib, setRefillTodayWib] = useState<string>('');
+  const [refillPage, setRefillPage] = useState<number>(0);
+  const [refillPageSize, setRefillPageSize] = useState<number>(25);
+  const [refillWindow, setRefillWindow] = useState<RefillWindowFilter>('all');
+  const [refillSort, setRefillSort] = useState<RefillSortOption>('PredictedRefillDate');
+  const [refillSearchInput, setRefillSearchInput] = useState<string>('');
+  const [refillDebouncedQ, setRefillDebouncedQ] = useState<string>('');
+  const [isLoadingRefill, setIsLoadingRefill] = useState<boolean>(false);
+  const [isExportingRefill, setIsExportingRefill] = useState<boolean>(false);
+  const [refillError, setRefillError] = useState<string | null>(null);
+  const refillAbortRef = useRef<AbortController | null>(null);
 
   const jumpToCustomerSegment = (preset: {
     tier?: TierFilter;
@@ -218,6 +237,105 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     }, 400);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  // Debounce Refill Radar search (350ms)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setRefillDebouncedQ(refillSearchInput.trim());
+      setRefillPage(0);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [refillSearchInput]);
+
+  const loadRefillRadar = useCallback(async () => {
+    if (activeSubTab !== 'refill') return;
+    if (refillAbortRef.current) {
+      refillAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    refillAbortRef.current = controller;
+
+    setIsLoadingRefill(true);
+    setRefillError(null);
+    try {
+      const res = await fetchRefillRadar(
+        {
+          page: refillPage,
+          pageSize: refillPageSize,
+          window: refillWindow,
+          sort: refillSort,
+          q: refillDebouncedQ,
+        },
+        controller.signal
+      );
+      setRefillRows(res.records || []);
+      setRefillTotalRows(Number(res.totalRows || 0));
+      setRefillTodayWib(res.todayWib || '');
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setRefillError(err instanceof Error ? err.message : 'Gagal memuat data Refill Radar');
+    } finally {
+      setIsLoadingRefill(false);
+    }
+  }, [activeSubTab, refillPage, refillPageSize, refillWindow, refillSort, refillDebouncedQ]);
+
+  useEffect(() => {
+    loadRefillRadar();
+    return () => {
+      if (refillAbortRef.current) refillAbortRef.current.abort();
+    };
+  }, [loadRefillRadar]);
+
+  const handleExportRefillCsv = async () => {
+    setIsExportingRefill(true);
+    try {
+      const res = await fetchRefillRadar({
+        page: 0,
+        pageSize: 200,
+        window: refillWindow,
+        sort: refillSort,
+        q: refillDebouncedQ,
+      });
+      const rows = res.records || [];
+      if (rows.length === 0) return;
+      const headers = [
+        'Nama',
+        'WhatsApp',
+        'Varian',
+        'OrderTerakhir',
+        'EstHabisParfum',
+        'NominalRp',
+        'Qty',
+        'Provinsi',
+      ];
+      const csvLines = [
+        headers.join(','),
+        ...rows.map((r) =>
+          [
+            `"${String(r.CustomerName || '').replace(/"/g, '""')}"`,
+            r.CustomerPhone,
+            `"${String(r.ItemsSummary || '').replace(/"/g, '""')}"`,
+            r.OrderDate,
+            r.PredictedRefillDate,
+            r.TotalAmountRp || 0,
+            r.TotalQty || 1,
+            `"${String(r.ShippingProvince || '-').replace(/"/g, '""')}"`,
+          ].join(',')
+        ),
+      ];
+      const blob = new Blob(['\uFEFF' + csvLines.join('\n')], {
+        type: 'text/csv;charset=utf-8;',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `refill_radar_${refillWindow}_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExportingRefill(false);
+    }
+  };
 
   // Debounce custom frequency range (350ms)
   useEffect(() => {
@@ -1470,7 +1588,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
         </div>
       )}
 
-      {/* TAB 3: REFILL RADAR (±14 HARI) */}
+      {/* TAB 3: REFILL RADAR (±14 HARI) — Server-Side Paginated & Lazy Loaded */}
       {activeSubTab === 'refill' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-amber-50/40">
@@ -1485,10 +1603,101 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 </p>
               </div>
             </div>
-            <span className="text-2xs font-mono font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
-              {formatNumber(cdpOverview?.counts.refillRadarCount || 0)} order terdeteksi
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-2xs font-mono font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                {formatNumber(
+                  refillSearchInput || refillWindow !== 'all'
+                    ? refillTotalRows
+                    : cdpOverview?.counts.refillRadarCount ?? refillTotalRows
+                )}{' '}
+                order terdeteksi
+              </span>
+              <button
+                type="button"
+                onClick={handleExportRefillCsv}
+                disabled={isExportingRefill || refillTotalRows === 0}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-semibold transition disabled:opacity-40"
+                title="Download 200 order teratas format siap import ke Broadcast Center"
+              >
+                <Download className="w-3.5 h-3.5 text-[#127a60]" />
+                <span>{isExportingRefill ? 'Menyiapkan...' : 'Export CSV (200)'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Search & Filter Toolbar */}
+          <div className="p-3 border-b border-slate-100 bg-slate-50/40 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={refillSearchInput}
+                onChange={(e) => setRefillSearchInput(e.target.value)}
+                placeholder="Cari nama, no. WA, atau varian parfum..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+              />
+            </div>
+
+            <select
+              aria-label="Filter Jendela Refill"
+              value={refillWindow}
+              onChange={(e) => {
+                setRefillWindow(e.target.value as RefillWindowFilter);
+                setRefillPage(0);
+              }}
+              className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="all">Semua Jendela (±14 Hari)</option>
+              <option value="upcoming">Segera Habis (0 – 14 Hari ke Depan)</option>
+              <option value="overdue">Sudah Lewat (1 – 14 Hari Lalu)</option>
+            </select>
+
+            <select
+              aria-label="Urutkan Refill Radar"
+              value={refillSort}
+              onChange={(e) => {
+                setRefillSort(e.target.value as RefillSortOption);
+                setRefillPage(0);
+              }}
+              className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value="PredictedRefillDate">Urut: Est. Habis Terdekat</option>
+              <option value="-PredictedRefillDate">Urut: Est. Habis Terjauh</option>
+              <option value="-OrderDate">Urut: Order Terbaru</option>
+              <option value="-TotalAmountRp">Urut: Nominal Tertinggi</option>
+            </select>
+
+            <select
+              aria-label="Jumlah Baris Refill"
+              value={refillPageSize}
+              onChange={(e) => {
+                setRefillPageSize(Number(e.target.value));
+                setRefillPage(0);
+              }}
+              className="px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+            >
+              <option value={25}>25 / hal</option>
+              <option value={50}>50 / hal</option>
+              <option value={100}>100 / hal</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={loadRefillRadar}
+              disabled={isLoadingRefill}
+              className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition disabled:opacity-50"
+              title="Muat ulang Refill Radar"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRefill ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          {refillError && (
+            <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{refillError}</span>
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -1496,104 +1705,185 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 <tr className="border-b border-slate-200/80 bg-slate-50/50 text-3xs uppercase tracking-wider text-slate-500 font-semibold">
                   <th className="py-2.5 px-4">Customer &amp; WhatsApp</th>
                   <th className="py-2.5 px-4">Produk Terakhir</th>
-                  <th className="py-2.5 px-4">Total Order</th>
+                  <th className="py-2.5 px-4">Nominal Order</th>
                   <th className="py-2.5 px-4">Est. Habis Parfum</th>
                   <th className="py-2.5 px-4">Domisili</th>
                   <th className="py-2.5 px-4 text-right">Aksi Cepat</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {!cdpOverview || cdpOverview.refillRadarSample.length === 0 ? (
+                {isLoadingRefill && refillRows.length === 0 ? (
+                  Array.from({ length: 6 }).map((_, idx) => (
+                    <tr key={idx} className="animate-pulse">
+                      <td className="py-3 px-4">
+                        <div className="h-3.5 w-32 bg-slate-200 rounded mb-1.5" />
+                        <div className="h-3 w-24 bg-slate-100 rounded" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-3.5 w-48 bg-slate-200 rounded mb-1.5" />
+                        <div className="h-3 w-20 bg-slate-100 rounded" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-3.5 w-20 bg-slate-200 rounded" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-5 w-24 bg-slate-200 rounded" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-3.5 w-20 bg-slate-100 rounded" />
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="h-7 w-28 bg-slate-200 rounded ml-auto" />
+                      </td>
+                    </tr>
+                  ))
+                ) : refillRows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      Belum ada order yang masuk jendela ±14 hari estimasi isi ulang hari ini.
+                      Tidak ada order yang masuk jendela ±14 hari estimasi isi ulang untuk filter ini.
                     </td>
                   </tr>
                 ) : (
-                  cdpOverview.refillRadarSample.map((rf) => (
-                    <tr key={rf.OrderId} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-2.5 px-4">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelected360({ phone: rf.CustomerPhone, name: rf.CustomerName })
-                          }
-                          className="font-semibold text-slate-900 hover:text-[#127a60] hover:underline text-left block"
-                        >
-                          {rf.CustomerName}
-                        </button>
-                        <div className="flex items-center gap-1.5 text-2xs text-slate-500 font-mono mt-0.5">
-                          <span>{rf.CustomerPhone}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyPhone(rf.CustomerPhone)}
-                            className="text-slate-400 hover:text-[#127a60]"
-                            title="Salin nomor WA"
-                          >
-                            {copiedPhone === rf.CustomerPhone ? (
-                              <Check className="w-3 h-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <div
-                          className="text-slate-700 font-medium truncate max-w-[240px]"
-                          title={rf.ItemsSummary}
-                        >
-                          {rf.ItemsSummary || '-'}
-                        </div>
-                        <div className="text-3xs text-slate-400">
-                          Order: {formatDateWIB(rf.OrderDate)}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {formatCurrencyIDR(rf.TotalAmountRp)}
-                      </td>
-                      <td className="py-2.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-2xs font-mono font-semibold">
-                          {formatDateWIB(rf.PredictedRefillDate)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-2xs text-slate-600">
-                        {rf.ShippingProvince || '-'}
-                      </td>
-                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                  refillRows.map((rf) => {
+                    const isOverdue = refillTodayWib && rf.PredictedRefillDate < refillTodayWib;
+                    const isToday = refillTodayWib && rf.PredictedRefillDate === refillTodayWib;
+                    const dateBadgeCls = isToday
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : isOverdue
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200';
+                    return (
+                      <tr key={rf.OrderId} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-4">
                           <button
                             type="button"
                             onClick={() =>
                               setSelected360({ phone: rf.CustomerPhone, name: rf.CustomerName })
                             }
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-800 text-slate-700 hover:text-white border border-slate-200 text-2xs font-semibold transition"
+                            className="font-semibold text-slate-900 hover:text-[#127a60] hover:underline text-left block"
                           >
-                            <Fingerprint className="w-3 h-3" />
-                            <span>360°</span>
+                            {rf.CustomerName}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenInLiveChat?.({
-                                waId: rf.CustomerPhone,
-                                name: rf.CustomerName,
-                                draftMessage: `Halo Kak ${rf.CustomerName}, semoga parfum Scentplus (${rf.ItemsSummary || 'favorit Kakak'}) masih wangi ya! Kalau sudah mulai menipis, lagi ada promo restock spesial buat Kakak bulan ini. Mau saya kirimkan katalognya Kak?`,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200/80 text-2xs font-semibold transition"
+                          <div className="flex items-center gap-1.5 text-2xs text-slate-500 font-mono mt-0.5">
+                            <span>{rf.CustomerPhone}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPhone(rf.CustomerPhone)}
+                              className="text-slate-400 hover:text-[#127a60]"
+                              title="Salin nomor WA"
+                            >
+                              {copiedPhone === rf.CustomerPhone ? (
+                                <Check className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div
+                            className="text-slate-700 font-medium truncate max-w-[240px]"
+                            title={rf.ItemsSummary}
                           >
-                            <MessageCircle className="w-3 h-3" />
-                            <span>Sapa Refill</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            {rf.ItemsSummary || '-'}
+                          </div>
+                          <div className="text-3xs text-slate-400">
+                            Order: {formatDateWIB(rf.OrderDate)}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900">
+                            {formatCurrencyIDR(rf.TotalAmountRp)}
+                          </div>
+                          {typeof rf.TotalQty === 'number' && rf.TotalQty > 0 && (
+                            <div className="text-3xs text-slate-400 font-mono">{rf.TotalQty} pcs</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-2xs font-mono font-semibold ${dateBadgeCls}`}
+                          >
+                            <span>{formatDateWIB(rf.PredictedRefillDate)}</span>
+                            {isToday && <span className="text-3xs font-sans font-bold">· Hari Ini</span>}
+                            {isOverdue && <span className="text-3xs font-sans font-bold">· Lewat</span>}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-2xs text-slate-600">
+                          {rf.ShippingProvince || '-'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelected360({ phone: rf.CustomerPhone, name: rf.CustomerName })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-800 text-slate-700 hover:text-white border border-slate-200 text-2xs font-semibold transition"
+                            >
+                              <Fingerprint className="w-3 h-3" />
+                              <span>360°</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenInLiveChat?.({
+                                  waId: rf.CustomerPhone,
+                                  name: rf.CustomerName,
+                                  draftMessage: `Halo Kak ${rf.CustomerName}, semoga parfum Scentplus (${rf.ItemsSummary || 'favorit Kakak'}) masih wangi ya! Kalau sudah mulai menipis, lagi ada promo restock spesial buat Kakak bulan ini. Mau saya kirimkan katalognya Kak?`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-[#127a60] text-[#127a60] hover:text-white border border-emerald-200/80 text-2xs font-semibold transition"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>Sapa Refill</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Footer */}
+          {refillTotalRows > 0 && (() => {
+            const totalRefillPages = Math.max(1, Math.ceil(refillTotalRows / refillPageSize));
+            const startIdx = refillPage * refillPageSize + 1;
+            const endIdx = Math.min((refillPage + 1) * refillPageSize, refillTotalRows);
+            return (
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/40 flex flex-wrap items-center justify-between gap-2 text-2xs text-slate-600">
+                <div>
+                  Menampilkan <strong className="font-mono text-slate-900">{formatNumber(startIdx)}–{formatNumber(endIdx)}</strong> dari{' '}
+                  <strong className="font-mono text-slate-900">{formatNumber(refillTotalRows)}</strong> order refill
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={refillPage === 0 || isLoadingRefill}
+                    onClick={() => setRefillPage((p) => Math.max(0, p - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold disabled:opacity-40 transition"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="px-2 font-mono font-semibold text-slate-700">
+                    Hal {refillPage + 1} / {totalRefillPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refillPage + 1 >= totalRefillPages || isLoadingRefill}
+                    onClick={() => setRefillPage((p) => Math.min(totalRefillPages - 1, p + 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold disabled:opacity-40 transition"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

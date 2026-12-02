@@ -14,9 +14,26 @@ export interface CdpRefillRadarItem {
   CustomerName: string;
   OrderDate: string;
   TotalAmountRp: number;
+  TotalQty?: number;
   ItemsSummary: string;
   PredictedRefillDate: string;
   ShippingProvince: string;
+}
+
+export type RefillWindowFilter = 'all' | 'upcoming' | 'overdue';
+export type RefillSortOption =
+  | 'PredictedRefillDate'
+  | '-PredictedRefillDate'
+  | '-OrderDate'
+  | '-TotalAmountRp';
+
+export interface CdpRefillRadarResponse {
+  ok: boolean;
+  todayWib: string;
+  records: CdpRefillRadarItem[];
+  totalRows: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
 }
 
 export interface CdpCountPct {
@@ -160,6 +177,32 @@ export async function fetchCdpOverview(signal?: AbortSignal): Promise<CdpOvervie
   const res = await fetch('/api/cdp?action=overview', { signal });
   if (!res.ok) throw new Error(`CDP overview error (${res.status})`);
   return res.json();
+}
+
+export async function fetchRefillRadar(
+  params: {
+    page: number;
+    pageSize: number;
+    window: RefillWindowFilter;
+    sort: RefillSortOption;
+    q: string;
+  },
+  signal?: AbortSignal
+): Promise<CdpRefillRadarResponse> {
+  const qs = new URLSearchParams();
+  qs.set('action', 'refill-radar');
+  qs.set('limit', String(params.pageSize));
+  qs.set('offset', String(params.page * params.pageSize));
+  qs.set('window', params.window);
+  qs.set('sort', params.sort);
+  if (params.q.trim()) qs.set('q', params.q.trim());
+
+  const res = await fetch(`/api/cdp?${qs.toString()}`, { signal });
+  const json = await res.json();
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Gagal memuat Refill Radar (${res.status})`);
+  }
+  return json;
 }
 
 export async function fetchCdpProfile(

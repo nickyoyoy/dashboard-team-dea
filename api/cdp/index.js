@@ -683,6 +683,80 @@ async function handleIncrementalSync(cfg, headers) {
   };
 }
 
+async function handleRefillRadar(cfg, headers, urlObj) {
+  const base = `${cfg.baseUrl}/api/v2/tables`;
+  const rawLimit = parseInt(urlObj.searchParams.get('limit') || '25', 10);
+  const limit = Math.min(Math.max(isNaN(rawLimit) ? 25 : rawLimit, 1), 200);
+  const rawOffset = parseInt(urlObj.searchParams.get('offset') || '0', 10);
+  const offset = Math.max(isNaN(rawOffset) ? 0 : rawOffset, 0);
+
+  const windowType = (urlObj.searchParams.get('window') || 'all').trim().toLowerCase();
+  const todayWib = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const yesterdayWib = new Date(Date.now() + (-1 * 24 + 7) * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const plus14Wib = new Date(Date.now() + (14 * 24 + 7) * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const minus14Wib = new Date(Date.now() + (-14 * 24 + 7) * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const clauses = [];
+  if (windowType === 'upcoming') {
+    clauses.push(`(PredictedRefillDate,ge,${todayWib})`);
+    clauses.push(`(PredictedRefillDate,le,${plus14Wib})`);
+  } else if (windowType === 'overdue') {
+    clauses.push(`(PredictedRefillDate,ge,${minus14Wib})`);
+    clauses.push(`(PredictedRefillDate,le,${yesterdayWib})`);
+  } else {
+    clauses.push(`(PredictedRefillDate,ge,${minus14Wib})`);
+    clauses.push(`(PredictedRefillDate,le,${plus14Wib})`);
+  }
+
+  const rawQ = String(urlObj.searchParams.get('q') || '')
+    .replace(/[(),~]/g, ' ')
+    .trim();
+  if (rawQ) {
+    const isPhoneLike = /^[0-9+\s-]{4,}$/.test(rawQ);
+    if (isPhoneLike) {
+      let digits = rawQ.replace(/[^0-9]/g, '');
+      if (digits.startsWith('08')) digits = '628' + digits.slice(2);
+      clauses.push(`(CustomerPhone,like,%${digits}%)`);
+    } else {
+      clauses.push(
+        `((CustomerName,like,%${rawQ}%)~or(CustomerPhone,like,%${rawQ}%)~or(ItemsSummary,like,%${rawQ}%))`
+      );
+    }
+  }
+
+  const allowedSorts = new Set([
+    'PredictedRefillDate',
+    '-PredictedRefillDate',
+    '-OrderDate',
+    '-TotalAmountRp',
+  ]);
+  const reqSort = urlObj.searchParams.get('sort') || 'PredictedRefillDate';
+  const sort = allowedSorts.has(reqSort) ? reqSort : 'PredictedRefillDate';
+
+  const qs = new URLSearchParams();
+  qs.set('limit', String(limit));
+  qs.set('offset', String(offset));
+  qs.set('sort', sort);
+  qs.set('where', clauses.join('~and'));
+  qs.set(
+    'fields',
+    'OrderId,OneId,CustomerPhone,CustomerName,OrderDate,TotalAmountRp,TotalQty,ItemsSummary,PredictedRefillDate,ShippingProvince'
+  );
+
+  const data = await fetchJson(`${base}/${TABLE_IDS.orders}/records?${qs.toString()}`, { headers });
+  const list = Array.isArray(data?.list) ? data.list : [];
+  const totalRows = Number(data?.pageInfo?.totalRows ?? list.length);
+
+  return {
+    ok: true,
+    todayWib,
+    records: list,
+    totalRows,
+    isFirstPage: offset === 0,
+    isLastPage: offset + list.length >= totalRows,
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -699,6 +773,12 @@ export default async function handler(req, res) {
 
     if (action === 'overview') {
       const data = await handleOverview(cfg, headers);
+      res.statusCode = 200;
+      return res.end(JSON.stringify(data));
+    }
+
+    if (action === 'refill-radar') {
+      const data = await handleRefillRadar(cfg, headers, urlObj);
       res.statusCode = 200;
       return res.end(JSON.stringify(data));
     }
