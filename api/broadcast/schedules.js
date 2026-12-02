@@ -156,8 +156,11 @@ function normalizeWa(raw) {
 
 async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
   const params = new URLSearchParams();
-  params.set('limit', '10');
-  params.set('where', forceId ? `(Id,eq,${forceId})` : '(Status,eq,SCHEDULED)');
+  params.set('limit', '15');
+  params.set(
+    'where',
+    forceId ? `(Id,eq,${forceId})` : '((Status,eq,SCHEDULED)~or(Status,eq,RUNNING))'
+  );
 
   const listRes = await fetch(`${recordsUrl}?${params.toString()}`, {
     headers: nocoHeaders,
@@ -170,9 +173,29 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
   const rows = Array.isArray(listJson.list) ? listJson.list : [];
   const now = Date.now();
 
+  // Prevent concurrent overlap if another worker is actively mid-send (< 90s)
+  if (!forceId) {
+    const activeFresh = rows.find((r) => {
+      if (r.Status !== 'RUNNING') return false;
+      const upd = new Date(r.UpdatedAt || r.CreatedAt || 0).getTime();
+      return !isNaN(upd) && now - upd < 90000;
+    });
+    if (activeFresh) {
+      return {
+        statusCode: 200,
+        body: { ok: true, executed: 0, message: `Job #${activeFresh.Id} sedang aktif berjalan.` },
+      };
+    }
+  }
+
   const dueRows = forceId
-    ? rows.filter((r) => r.Status === 'SCHEDULED' || r.Status === 'FAILED')
+    ? rows.filter((r) => r.Status === 'SCHEDULED' || r.Status === 'FAILED' || r.Status === 'RUNNING')
     : rows.filter((r) => {
+        if (r.Status === 'RUNNING') {
+          const upd = new Date(r.UpdatedAt || r.CreatedAt || 0).getTime();
+          return isNaN(upd) || now - upd >= 90000; // recover stale lock
+        }
+        if (r.Status !== 'SCHEDULED') return false;
         const ts = new Date(r.ScheduledAt).getTime();
         return !isNaN(ts) && ts <= now;
       });
@@ -192,54 +215,62 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
     targets = [];
   }
 
+  let sentCount = Number(job.SentCount) || 0;
+  let failedCount = Number(job.FailedCount) || 0;
+  const processedIdx = sentCount + failedCount;
+
+  if (processedIdx >= targets.length) {
+    const doneStatus = sentCount > 0 || targets.length === 0 ? 'DONE' : 'FAILED';
+    await fetch(recordsUrl, {
+      method: 'PATCH',
+      headers: nocoHeaders,
+      body: JSON.stringify({ Id: job.Id, Status: doneStatus }),
+    });
+    return {
+      statusCode: 200,
+      body: { ok: true, executed: 1, jobId: job.Id, status: doneStatus, sentCount, failedCount, totalTargets: targets.length },
+    };
+  }
+
+  // Pre-flight check: verify WAHA Tri session is WORKING before touching targets
+  try {
+    const sessRes = await fetch(`${cfg.wahaUrl}/api/sessions/default`, {
+      headers: { 'X-Api-Key': cfg.wahaKey, Accept: 'application/json' },
+    });
+    const sessJson = sessRes.ok ? await sessRes.json().catch(() => null) : null;
+    if (!sessJson || sessJson.status !== 'WORKING') {
+      const wahaState = sessJson?.status || `HTTP ${sessRes.status}`;
+      const errMsg = `Sesi WA Business Tri terputus (${wahaState}). Scan QR ulang di tab Live Chats lalu klik Jalankan.`;
+      await fetch(recordsUrl, {
+        method: 'PATCH',
+        headers: nocoHeaders,
+        body: JSON.stringify({ Id: job.Id, Status: 'FAILED', LastError: errMsg }),
+      });
+      return {
+        statusCode: 200,
+        body: { ok: false, executed: 0, jobId: job.Id, status: 'FAILED', error: errMsg },
+      };
+    }
+  } catch {
+    // Let actual send attempt report network error if session endpoint hiccups
+  }
+
   await fetch(recordsUrl, {
     method: 'PATCH',
     headers: nocoHeaders,
     body: JSON.stringify({ Id: job.Id, Status: 'RUNNING', LastError: '' }),
   });
 
-  const delayMinMs = Math.max(1, Number(job.DelayMinSec) || 4) * 1000;
-  const delayMaxMs = Math.max(delayMinMs, (Number(job.DelayMaxSec) || 4) * 1000);
   const hasMedia = Boolean(job.HasMedia && job.MediaBase64);
-  const startIdx = Number(job.SentCount) || 0;
-
-  let sentCount = startIdx;
-  let failedCount = Number(job.FailedCount) || 0;
+  const t = targets[processedIdx];
+  const waId = normalizeWa(t.kontak);
   let lastError = '';
-  let wasStopped = false;
+  let sessionBroken = false;
 
-  const maxPerRun = 15;
-  const endIdx = Math.min(targets.length, startIdx + maxPerRun);
-
-  for (let i = startIdx; i < endIdx; i++) {
-    // Re-check if admin stopped or deleted this schedule mid-run
-    if (i > startIdx) {
-      try {
-        const chkRes = await fetch(
-          `${recordsUrl}?limit=1&where=${encodeURIComponent(`(Id,eq,${job.Id})`)}&fields=Id,Status`,
-          { headers: nocoHeaders }
-        );
-        if (chkRes.ok) {
-          const chkJson = await chkRes.json();
-          const cur = (chkJson.list || [])[0];
-          if (!cur || cur.Status === 'STOPPED') {
-            wasStopped = true;
-            lastError = 'Dihentikan manual oleh admin';
-            break;
-          }
-        }
-      } catch {
-        // Non-fatal check
-      }
-    }
-
-    const t = targets[i];
-    const waId = normalizeWa(t.kontak);
-    if (!waId) {
-      failedCount++;
-      continue;
-    }
-
+  if (!waId) {
+    failedCount++;
+    lastError = 'Nomor WhatsApp tidak valid';
+  } else {
     const textBody = renderTemplate(job.TemplateText, t);
     const endpoint = hasMedia ? '/api/sendImage' : '/api/sendText';
     const wahaBody = hasMedia
@@ -273,6 +304,9 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
         const errTxt = await sendRes.text();
         failedCount++;
         lastError = `HTTP ${sendRes.status}: ${errTxt.slice(0, 120)}`;
+        if (sendRes.status === 422 || /Session status is not as expected/i.test(errTxt)) {
+          sessionBroken = true;
+        }
         await recordBroadcastLogAndStamp(cfg, nocoHeaders, {
           customerId: t.id,
           nama: t.nama,
@@ -312,24 +346,37 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
         error: lastError,
       });
     }
-
-    if (i < endIdx - 1) {
-      const waitMs =
-        delayMinMs === delayMaxMs
-          ? delayMinMs
-          : Math.floor(delayMinMs + Math.random() * (delayMaxMs - delayMinMs));
-      await new Promise((r) => setTimeout(r, Math.min(waitMs, 15000)));
-    }
   }
 
-  const isFinished = endIdx >= targets.length;
-  const nextStatus = wasStopped
-    ? 'STOPPED'
-    : isFinished
-    ? sentCount > 0 || targets.length === 0
-      ? 'DONE'
-      : 'FAILED'
-    : 'SCHEDULED';
+  const newProcessed = sentCount + failedCount;
+  const isFinished = newProcessed >= targets.length;
+  const delayMinSec = Math.max(1, Number(job.DelayMinSec) || 5);
+  const delayMaxSec = Math.max(delayMinSec, Number(job.DelayMaxSec) || delayMinSec);
+  const batchSize = Math.max(0, Number(job.BatchSize) || 0);
+  const batchCooldownSec = Math.max(0, Number(job.BatchCooldownSec) || 0);
+
+  let nextStatus = 'SCHEDULED';
+  let nextScheduledAt = job.ScheduledAt;
+  let nextDelaySec = 0;
+
+  if (sessionBroken) {
+    nextStatus = 'FAILED';
+    lastError = 'Sesi WA Tri terputus saat pengiriman. Scan QR ulang di Live Chats lalu klik Jalankan.';
+  } else if (isFinished) {
+    nextStatus = sentCount > 0 || targets.length === 0 ? 'DONE' : 'FAILED';
+  } else {
+    const isBatchBreak = batchSize > 0 && batchCooldownSec > 0 && newProcessed % batchSize === 0;
+    if (isBatchBreak) {
+      nextDelaySec = batchCooldownSec;
+    } else {
+      nextDelaySec =
+        delayMinSec === delayMaxSec
+          ? delayMinSec
+          : Math.floor(delayMinSec + Math.random() * (delayMaxSec - delayMinSec + 1));
+    }
+    nextScheduledAt = new Date(Date.now() + nextDelaySec * 1000).toISOString();
+    nextStatus = 'SCHEDULED';
+  }
 
   await fetch(recordsUrl, {
     method: 'PATCH',
@@ -337,6 +384,7 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
     body: JSON.stringify({
       Id: job.Id,
       Status: nextStatus,
+      ScheduledAt: nextScheduledAt,
       SentCount: sentCount,
       FailedCount: failedCount,
       LastError: lastError,
@@ -346,13 +394,16 @@ async function runDueSchedules(cfg, nocoHeaders, recordsUrl, forceId) {
   return {
     statusCode: 200,
     body: {
-      ok: true,
+      ok: !sessionBroken,
       executed: 1,
       jobId: job.Id,
       status: nextStatus,
       sentCount,
       failedCount,
       totalTargets: targets.length,
+      nextDelaySec,
+      nextScheduledAt,
+      error: sessionBroken ? lastError : undefined,
     },
   };
 }
@@ -530,7 +581,7 @@ export default async function handler(req, res) {
       params.set('sort', '-Id');
       params.set(
         'fields',
-        'Id,CreatedAt,CampaignName,ScheduledAt,Status,DelayMinSec,DelayMaxSec,TotalTargets,SentCount,FailedCount,HasMedia,MediaFilename,TemplateText,LastError'
+        'Id,CreatedAt,CampaignName,ScheduledAt,Status,DelayMinSec,DelayMaxSec,BatchSize,BatchCooldownSec,TotalTargets,SentCount,FailedCount,HasMedia,MediaFilename,TemplateText,LastError'
       );
       const r = await fetch(`${recordsUrl}?${params.toString()}`, { headers });
       if (!r.ok) {
@@ -571,6 +622,8 @@ export default async function handler(req, res) {
       const targets = Array.isArray(body.targets) ? body.targets : [];
       const delayMinSec = Math.max(1, Number(body.delayMinSec) || 5);
       const delayMaxSec = Math.max(delayMinSec, Number(body.delayMaxSec) || delayMinSec);
+      const batchSize = Math.max(0, Number(body.batchSize) || 0);
+      const batchCooldownSec = Math.max(0, Number(body.batchCooldownSec) || 0);
 
       if (!scheduledAt || isNaN(new Date(scheduledAt).getTime())) {
         res.statusCode = 400;
@@ -609,12 +662,38 @@ export default async function handler(req, res) {
         );
       }
 
+      // Guard against accidental double-click duplicate jobs within 20s
+      try {
+        const dupRes = await fetch(
+          `${recordsUrl}?limit=1&sort=-Id&fields=Id,CreatedAt,CampaignName,TotalTargets,Status`,
+          { headers }
+        );
+        if (dupRes.ok) {
+          const dupJson = await dupRes.json();
+          const latest = (dupJson.list || [])[0];
+          if (
+            latest &&
+            latest.CampaignName === campaignName &&
+            Number(latest.TotalTargets) === compactTargets.length &&
+            (latest.Status === 'SCHEDULED' || latest.Status === 'RUNNING') &&
+            Date.now() - new Date(latest.CreatedAt || 0).getTime() < 20000
+          ) {
+            res.statusCode = 200;
+            return res.end(JSON.stringify({ ok: true, schedule: latest, deduplicated: true }));
+          }
+        }
+      } catch {
+        // Non-fatal dedup check
+      }
+
       const record = {
         CampaignName: campaignName,
         ScheduledAt: new Date(scheduledAt).toISOString(),
         Status: 'SCHEDULED',
         DelayMinSec: delayMinSec,
         DelayMaxSec: delayMaxSec,
+        BatchSize: batchSize,
+        BatchCooldownSec: batchCooldownSec,
         TotalTargets: compactTargets.length,
         SentCount: 0,
         FailedCount: 0,

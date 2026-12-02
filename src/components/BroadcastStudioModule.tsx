@@ -81,6 +81,8 @@ interface BroadcastScheduleRow {
   Status: 'SCHEDULED' | 'RUNNING' | 'DONE' | 'FAILED' | 'STOPPED' | string;
   DelayMinSec: number;
   DelayMaxSec: number;
+  BatchSize?: number;
+  BatchCooldownSec?: number;
   TotalTargets: number;
   SentCount: number;
   FailedCount: number;
@@ -526,27 +528,33 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     loadSchedules(false);
   }, [loadSchedules]);
 
-  // Auto-trigger due schedules every 30s while Broadcast Center is open
+  // Auto-trigger due schedules every 5s while Broadcast Center is open (paced 1 message per tick)
+  const isCheckingDueRef = useRef<boolean>(false);
   useEffect(() => {
     const checkDue = async () => {
+      if (isCheckingDueRef.current) return;
       const hasDue = schedules.some(
         (s) => s.Status === 'SCHEDULED' && new Date(s.ScheduledAt).getTime() <= Date.now()
       );
       if (!hasDue) return;
+      isCheckingDueRef.current = true;
       try {
         const res = await fetch('/api/broadcast/schedules?runDue=1');
         const json = await res.json();
-        if (json.ok && json.executed > 0) {
+        if (json.executed > 0 || json.status === 'FAILED') {
           loadSchedules(true);
           loadSentLogs(true);
+          loadTargets();
         }
       } catch {
         // ignore
+      } finally {
+        isCheckingDueRef.current = false;
       }
     };
-    const interval = setInterval(checkDue, 30000);
+    const interval = setInterval(checkDue, 5000);
     return () => clearInterval(interval);
-  }, [schedules, loadSchedules, loadSentLogs]);
+  }, [schedules, loadSchedules, loadSentLogs, loadTargets]);
 
   // --- #6 Import Excel / CSV Handler ---
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1050,7 +1058,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
   // --- Cloud Background Broadcast (Anti-Mati: runs on Dokploy server even if laptop/WiFi turns off) ---
   const handleSendViaCloudNow = async () => {
     if (targets.length === 0 || isSendingCloud || isSendingBatch) return;
-    const { minSec, maxSec } = getDelayRange();
+    const { minSec, maxSec, label } = getDelayRange();
+    const { batchSize, cooldownSec, label: batchLabel } = getBatchConfig();
     setIsSendingCloud(true);
     setBatchStatusMsg(null);
     try {
@@ -1069,6 +1078,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           scheduledAt: nowIso,
           delayMinSec: minSec,
           delayMaxSec: maxSec,
+          batchSize,
+          batchCooldownSec: cooldownSec,
           templateText: messageTemplate,
           media: broadcastMedia
             ? {
@@ -1091,21 +1102,30 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
 
       const createdId = Number(json.schedule?.Id || 0);
       setScheduleCampaignName('');
-      setBatchStatusMsg({
-        tone: 'emerald',
-        text: `Cloud Broadcast #${createdId || 'baru'} aktif (${targets.length} kontak)! Server Dokploy sedang memproses di latar belakang — laptop & WiFi boleh dimatikan, proses tetap lanjut otomatis & setiap terkirim dicatat ke Riwayat.`,
-      });
-      loadSchedules(false);
 
-      // Immediately kick off the first chunk on server (non-blocking)
+      // Kick off the first message immediately and verify WAHA session status
       if (createdId > 0) {
-        fetch(`/api/broadcast/schedules?runId=${createdId}`)
-          .then(() => {
-            loadSchedules(true);
-            loadSentLogs(true);
-            loadTargets();
-          })
-          .catch(() => {});
+        const runRes = await fetch(`/api/broadcast/schedules?runId=${createdId}`);
+        const runJson = await runRes.json().catch(() => null);
+        if (runJson && runJson.ok === false && runJson.error) {
+          setBatchStatusMsg({
+            tone: 'rose',
+            text: runJson.error,
+          });
+        } else {
+          const nextNote = runJson?.nextDelaySec
+            ? ` Pesan berikutnya otomatis dijeda ${runJson.nextDelaySec} dtk.`
+            : '';
+          setBatchStatusMsg({
+            tone: 'emerald',
+            text: `Cloud Broadcast #${createdId} aktif (${targets.length} kontak · jeda: ${label}${batchSize > 0 ? ` · batch: ${batchLabel}` : ''}).${nextNote} Laptop & WiFi boleh dimatikan, proses tetap lanjut otomatis sesuai jeda.`,
+          });
+        }
+        loadSchedules(true);
+        loadSentLogs(true);
+        loadTargets();
+      } else {
+        loadSchedules(false);
       }
     } catch (err: unknown) {
       setBatchStatusMsg({
@@ -1203,6 +1223,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
     }
 
     const { minSec, maxSec } = getDelayRange();
+    const { batchSize, cooldownSec } = getBatchConfig();
     setIsSavingSchedule(true);
     setBatchStatusMsg(null);
     try {
@@ -1218,6 +1239,8 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
           scheduledAt: new Date(scheduleDateTime).toISOString(),
           delayMinSec: minSec,
           delayMaxSec: maxSec,
+          batchSize,
+          batchCooldownSec: cooldownSec,
           templateText: messageTemplate,
           media: broadcastMedia
             ? {
@@ -2555,9 +2578,16 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                       {formatDateTimeWIB(sch.ScheduledAt)}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-2xs text-slate-600 whitespace-nowrap">
-                      {sch.DelayMinSec === sch.DelayMaxSec
-                        ? `${sch.DelayMinSec} dtk`
-                        : `${sch.DelayMinSec}–${sch.DelayMaxSec} dtk`}
+                      <div>
+                        {sch.DelayMinSec === sch.DelayMaxSec
+                          ? `${sch.DelayMinSec} dtk`
+                          : `${sch.DelayMinSec}–${sch.DelayMaxSec} dtk`}
+                      </div>
+                      {Number(sch.BatchSize) > 0 && Number(sch.BatchCooldownSec) > 0 && (
+                        <div className="text-3xs text-slate-400">
+                          Batch {sch.BatchSize} · {sch.BatchCooldownSec} dtk
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-2xs text-slate-800 whitespace-nowrap">
                       <strong>{sch.SentCount || 0}</strong> / {sch.TotalTargets || 0}
