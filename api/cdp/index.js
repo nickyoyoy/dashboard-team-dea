@@ -456,10 +456,9 @@ async function handleProfile(cfg, headers, rawPhone) {
     (mx, o) => Math.max(mx, Number(o.TotalQty) || 0),
     0
   );
+  // Reseller auto-detection dijeda sampai hasil meeting kriteria Reseller disepakati
   const isReseller =
-    String(master?.['Tipe Buyer'] || '').trim().toLowerCase() === 'reseller' ||
-    maxSingleOrderQty >= 15 ||
-    (totalOrder > 0 && totalQty / totalOrder >= 15);
+    String(master?.['Tipe Buyer'] || '').trim().toLowerCase() === 'reseller';
 
   const rfm = computeRfmProfile({
     totalOrder,
