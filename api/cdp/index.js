@@ -11,6 +11,8 @@
 const DEFAULT_NOCODB_URL =
   'http://my-first-project-nocodb-084edc-103-253-245-232.sslip.io';
 const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
+const DEFAULT_PUSAT_SUPABASE_URL = 'https://pmulgfhxpqlsdkqhzhbh.supabase.co';
+const DEFAULT_PUSAT_SUPABASE_KEY = 'sb_secret_zMKDqJUa0i2AXJPsN-3P4Q_6YLtyo1v';
 
 const TABLE_IDS = {
   customers: 'ma8elfbmdrdk1nd',
@@ -756,6 +758,268 @@ async function handleRefillRadar(cfg, headers, urlObj) {
   };
 }
 
+function getPusatCfg() {
+  return {
+    url: (
+      process.env.PUSAT_INTEGRASI_SUPABASE_URL || DEFAULT_PUSAT_SUPABASE_URL
+    ).replace(/\/$/, ''),
+    key:
+      process.env.PUSAT_INTEGRASI_SUPABASE_KEY || DEFAULT_PUSAT_SUPABASE_KEY,
+  };
+}
+
+function normalizeMarketplaceOrderRow(row, channel) {
+  const isShopee = channel === 'shopee';
+  const orderId = String(isShopee ? row.order_sn || '' : row.order_id || '').trim();
+  const buyerId = String(
+    isShopee ? row.buyer_username || '' : row.buyer_uid || row.raw?.user_id || ''
+  ).trim();
+  const oneId = buyerId ? `${isShopee ? 'SHP' : 'TTK'}-${buyerId}` : `${isShopee ? 'SHP' : 'TTK'}-ANON`;
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  const items = rawItems.map((it) => {
+    const sku = String(it?.sku || '').trim();
+    const name = String(it?.name || sku || 'Produk Scentplus').trim();
+    const variation = String(it?.variation || '').trim();
+    const meta = parseFragranceMeta(sku, `${name} ${variation}`);
+    return {
+      sku,
+      name,
+      variation,
+      qty: Math.max(1, Number(it?.qty) || 1),
+      price: Number(it?.price) || 0,
+      sizeMl: meta.sizeMl,
+      scentFamily: meta.scentFamily,
+    };
+  });
+  const createdIso = String(row.create_time || row.update_time || '');
+  const orderMs = Date.parse(createdIso);
+  const orderDate = !isNaN(orderMs)
+    ? new Date(orderMs + 7 * 3600 * 1000).toISOString().slice(0, 10)
+    : '';
+  const predictedRefillDate =
+    !isNaN(orderMs) && items.length > 0
+      ? estimateRefillDate(
+          orderMs,
+          items.map((i) => ({ Qty: i.qty, SizeMl: i.sizeMl || 35 }))
+        )
+      : '';
+  return {
+    orderId,
+    channel: isShopee ? 'Shopee' : 'TikTok Shop',
+    buyerId: buyerId || '-',
+    oneId,
+    status: String(row.status || 'UNKNOWN').toUpperCase(),
+    orderDate,
+    createdAt: createdIso,
+    paidAt: String(row.pay_time || ''),
+    totalRp: Number(row.total) || 0,
+    qty: Number(row.qty) || items.reduce((s, i) => s + i.qty, 0),
+    paymentMethod: String(row.payment_method || '-'),
+    trackingNumber: String(row.tracking_number || ''),
+    items,
+    predictedRefillDate,
+  };
+}
+
+async function handleMarketplaceOrders(urlObj) {
+  const pCfg = getPusatCfg();
+  const channel = (urlObj.searchParams.get('channel') || 'shopee').trim().toLowerCase() === 'tiktok'
+    ? 'tiktok'
+    : 'shopee';
+  const rawLimit = parseInt(urlObj.searchParams.get('limit') || '25', 10);
+  const limit = Math.min(Math.max(isNaN(rawLimit) ? 25 : rawLimit, 1), 100);
+  const rawOffset = parseInt(urlObj.searchParams.get('offset') || '0', 10);
+  const offset = Math.max(isNaN(rawOffset) ? 0 : rawOffset, 0);
+  const rawDays = parseInt(urlObj.searchParams.get('days') || '14', 10);
+  const days = Math.min(Math.max(isNaN(rawDays) ? 14 : rawDays, 1), 90);
+  const statusFilter = (urlObj.searchParams.get('status') || 'paid').trim().toLowerCase();
+  const q = String(urlObj.searchParams.get('q') || '').replace(/[(),*]/g, '').trim();
+
+  const sinceIso = new Date(Date.now() - days * 86400 * 1000).toISOString();
+  const table = channel === 'shopee' ? 'shopee_orders' : 'tiktok_orders';
+  const selectCols =
+    channel === 'shopee'
+      ? 'order_sn,status,total,qty,create_time,pay_time,buyer_username,payment_method,tracking_number,items'
+      : 'order_id,status,total,qty,create_time,pay_time,payment_method,tracking_number,items,buyer_uid:raw->>user_id';
+
+  const qs = new URLSearchParams();
+  qs.set('select', selectCols);
+  qs.set('order', 'update_time.desc');
+  qs.set('limit', String(limit));
+  qs.set('offset', String(offset));
+
+  // If searching exact Order ID or tracking number, don't restrict to short days window
+  const isOrderIdQuery = q && /^[A-Z0-9]{10,}$/i.test(q);
+  if (q) {
+    if (channel === 'shopee') {
+      if (isOrderIdQuery) {
+        qs.set('or', `(order_sn.eq.${q},tracking_number.eq.${q},buyer_username.ilike.*${q}*)`);
+      } else {
+        qs.set('update_time', `gte.${sinceIso}`);
+        qs.set('or', `(buyer_username.ilike.*${q}*,order_sn.ilike.*${q}*,tracking_number.ilike.*${q}*)`);
+      }
+    } else {
+      if (isOrderIdQuery) {
+        qs.set('or', `(order_id.eq.${q},tracking_number.eq.${q})`);
+      } else {
+        qs.set('update_time', `gte.${sinceIso}`);
+        qs.set('or', `(order_id.ilike.*${q}*,tracking_number.ilike.*${q}*)`);
+      }
+    }
+  } else {
+    qs.set('update_time', `gte.${sinceIso}`);
+  }
+
+  if (statusFilter === 'completed') {
+    qs.set('status', 'eq.COMPLETED');
+  } else if (statusFilter === 'cancelled') {
+    qs.set('status', 'in.(CANCELLED,IN_CANCEL)');
+  } else if (statusFilter === 'paid') {
+    if (channel === 'shopee') {
+      qs.set('status', 'in.(COMPLETED,SHIPPED,PROCESSED,READY_TO_SHIP,TO_CONFIRM_RECEIVE)');
+    } else {
+      qs.set('status', 'in.(COMPLETED,DELIVERED,IN_TRANSIT,AWAITING_COLLECTION,AWAITING_SHIPMENT)');
+    }
+  }
+
+  const res = await fetch(`${pCfg.url}/rest/v1/${table}?${qs.toString()}`, {
+    headers: {
+      apikey: pCfg.key,
+      Authorization: `Bearer ${pCfg.key}`,
+      Prefer: 'count=estimated',
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`Pusat Integrasi Supabase HTTP ${res.status}: ${txt.slice(0, 160)}`);
+  }
+
+  const rawRows = await res.json();
+  const contentRange = res.headers.get('content-range') || '';
+  const totalMatch = contentRange.match(/\/(\d+)$/);
+  const estimatedTotal = totalMatch ? Number(totalMatch[1]) : rawRows.length;
+  const records = (Array.isArray(rawRows) ? rawRows : []).map((r) =>
+    normalizeMarketplaceOrderRow(r, channel)
+  );
+
+  return {
+    ok: true,
+    channel,
+    days,
+    records,
+    estimatedTotal,
+    isFirstPage: offset === 0,
+    isLastPage: records.length < limit,
+  };
+}
+
+async function handleMarketplaceProfile(urlObj) {
+  const pCfg = getPusatCfg();
+  const channel = (urlObj.searchParams.get('channel') || 'shopee').trim().toLowerCase() === 'tiktok'
+    ? 'tiktok'
+    : 'shopee';
+  const buyerId = String(urlObj.searchParams.get('buyerId') || '').trim();
+  const rawDays = parseInt(urlObj.searchParams.get('days') || '90', 10);
+  const days = Math.min(Math.max(isNaN(rawDays) ? 90 : rawDays, 7), 180);
+
+  if (!buyerId || buyerId === '-') {
+    return { statusCode: 400, body: { ok: false, error: 'Akun buyer tidak valid.' } };
+  }
+
+  const sinceIso = new Date(Date.now() - days * 86400 * 1000).toISOString();
+  const table = channel === 'shopee' ? 'shopee_orders' : 'tiktok_orders';
+  const selectCols =
+    channel === 'shopee'
+      ? 'order_sn,status,total,qty,create_time,pay_time,buyer_username,payment_method,tracking_number,items'
+      : 'order_id,status,total,qty,create_time,pay_time,payment_method,tracking_number,items,buyer_uid:raw->>user_id';
+
+  const qs = new URLSearchParams();
+  qs.set('select', selectCols);
+  qs.set('update_time', `gte.${sinceIso}`);
+  qs.set('order', 'update_time.desc');
+  qs.set('limit', '100');
+  if (channel === 'shopee') {
+    qs.set('buyer_username', `eq.${buyerId}`);
+  } else {
+    qs.set('raw->>user_id', `eq.${buyerId}`);
+  }
+
+  const res = await fetch(`${pCfg.url}/rest/v1/${table}?${qs.toString()}`, {
+    headers: {
+      apikey: pCfg.key,
+      Authorization: `Bearer ${pCfg.key}`,
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`Gagal memuat profil marketplace (HTTP ${res.status}): ${txt.slice(0, 140)}`);
+  }
+
+  const rawRows = await res.json();
+  const allOrders = (Array.isArray(rawRows) ? rawRows : []).map((r) =>
+    normalizeMarketplaceOrderRow(r, channel)
+  );
+  const validOrders = allOrders.filter(
+    (o) => !['CANCELLED', 'IN_CANCEL', 'UNPAID'].includes(o.status)
+  );
+
+  const totalOrder = validOrders.length;
+  const totalQty = validOrders.reduce((s, o) => s + o.qty, 0);
+  const totalBelanjaRp = validOrders.reduce((s, o) => s + o.totalRp, 0);
+  const aov = totalOrder > 0 ? Math.round(totalBelanjaRp / totalOrder) : 0;
+  const maxSingleOrderQty = validOrders.reduce((mx, o) => Math.max(mx, o.qty), 0);
+
+  const famMap = new Map();
+  const prodMap = new Map();
+  for (const ord of validOrders) {
+    for (const it of ord.items) {
+      famMap.set(it.scentFamily, (famMap.get(it.scentFamily) || 0) + it.qty);
+      const pLabel = it.variation ? `${it.name} (${it.variation})` : it.name;
+      prodMap.set(pLabel, (prodMap.get(pLabel) || 0) + it.qty);
+    }
+  }
+  const scentBreakdown = Array.from(famMap.entries())
+    .map(([family, qty]) => ({ family, qty }))
+    .sort((a, b) => b.qty - a.qty);
+  const favoriteProduct =
+    Array.from(prodMap.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+
+  const lastOrderDate = validOrders[0]?.orderDate || allOrders[0]?.orderDate || '-';
+  const firstOrderDate =
+    validOrders[validOrders.length - 1]?.orderDate ||
+    allOrders[allOrders.length - 1]?.orderDate ||
+    '-';
+  const predictedRefillDate = validOrders[0]?.predictedRefillDate || '';
+
+  return {
+    statusCode: 200,
+    body: {
+      ok: true,
+      profile: {
+        oneId: `${channel === 'shopee' ? 'SHP' : 'TTK'}-${buyerId}`,
+        channel: channel === 'shopee' ? 'Shopee' : 'TikTok Shop',
+        buyerId,
+        daysWindow: days,
+        totalOrder,
+        cancelledOrder: allOrders.length - validOrders.length,
+        totalQty,
+        totalBelanjaRp,
+        aov,
+        maxSingleOrderQty,
+        firstOrderDate,
+        lastOrderDate,
+        predictedRefillDate,
+        topScentFamily: scentBreakdown[0]?.family || 'Signature Blend',
+        scentBreakdown,
+        favoriteProduct,
+        orders: allOrders,
+      },
+    },
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -780,6 +1044,18 @@ export default async function handler(req, res) {
       const data = await handleRefillRadar(cfg, headers, urlObj);
       res.statusCode = 200;
       return res.end(JSON.stringify(data));
+    }
+
+    if (action === 'marketplace-orders') {
+      const data = await handleMarketplaceOrders(urlObj);
+      res.statusCode = 200;
+      return res.end(JSON.stringify(data));
+    }
+
+    if (action === 'marketplace-profile') {
+      const result = await handleMarketplaceProfile(urlObj);
+      res.statusCode = result.statusCode;
+      return res.end(JSON.stringify(result.body));
     }
 
     if (action === 'profile') {

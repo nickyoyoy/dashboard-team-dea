@@ -53,8 +53,12 @@ import {
   CdpRefillRadarItem,
   RefillWindowFilter,
   RefillSortOption,
+  MarketplaceOrderRow,
+  Marketplace360Profile,
   fetchCdpOverview,
   fetchRefillRadar,
+  fetchMarketplaceOrders,
+  fetchMarketplaceProfile,
   triggerCdpSync,
 } from '../services/cdpService';
 import { Customer360Drawer } from './Customer360Drawer';
@@ -65,7 +69,7 @@ interface MasterDatabaseModuleProps {
   onOpenInLiveChat?: (intent: LiveChatIntent) => void;
 }
 
-type ProfilingSubTab = 'customers' | 'analytics' | 'refill';
+type ProfilingSubTab = 'customers' | 'analytics' | 'refill' | 'marketplace';
 
 export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   onOpenInLiveChat,
@@ -131,6 +135,30 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
   const [isExportingRefill, setIsExportingRefill] = useState<boolean>(false);
   const [refillError, setRefillError] = useState<string | null>(null);
   const refillAbortRef = useRef<AbortController | null>(null);
+
+  // Lazy-loaded Live Shopee & TikTok Orders (Lapis 1 — Read-Only from Pusat Integrasi)
+  const [mpChannel, setMpChannel] = useState<'shopee' | 'tiktok'>('shopee');
+  const [mpDays, setMpDays] = useState<number>(14);
+  const [mpStatus, setMpStatus] = useState<'paid' | 'completed' | 'all' | 'cancelled'>('paid');
+  const [mpSearchInput, setMpSearchInput] = useState<string>('');
+  const [mpDebouncedQ, setMpDebouncedQ] = useState<string>('');
+  const [mpPage, setMpPage] = useState<number>(0);
+  const [mpPageSize, setMpPageSize] = useState<number>(25);
+  const [mpOrders, setMpOrders] = useState<MarketplaceOrderRow[]>([]);
+  const [mpEstTotal, setMpEstTotal] = useState<number>(0);
+  const [mpIsLastPage, setMpIsLastPage] = useState<boolean>(false);
+  const [isLoadingMp, setIsLoadingMp] = useState<boolean>(false);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const mpAbortRef = useRef<AbortController | null>(null);
+
+  // Marketplace 360° Profile Drawer state (Shopee buyer_username / TikTok user_id)
+  const [selectedMp360, setSelectedMp360] = useState<{
+    channel: 'shopee' | 'tiktok';
+    buyerId: string;
+  } | null>(null);
+  const [mpProfile, setMpProfile] = useState<Marketplace360Profile | null>(null);
+  const [isLoadingMpProfile, setIsLoadingMpProfile] = useState<boolean>(false);
+  const [mpProfileError, setMpProfileError] = useState<string | null>(null);
 
   const jumpToCustomerSegment = (preset: {
     tier?: TierFilter;
@@ -237,6 +265,74 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     }, 400);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  // Debounce Marketplace Orders search (350ms)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setMpDebouncedQ(mpSearchInput.trim());
+      setMpPage(0);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [mpSearchInput]);
+
+  const loadMarketplaceOrders = useCallback(async () => {
+    if (activeSubTab !== 'marketplace') return;
+    if (mpAbortRef.current) mpAbortRef.current.abort();
+    const controller = new AbortController();
+    mpAbortRef.current = controller;
+
+    setIsLoadingMp(true);
+    setMpError(null);
+    try {
+      const res = await fetchMarketplaceOrders(
+        {
+          channel: mpChannel,
+          days: mpDays,
+          status: mpStatus,
+          q: mpDebouncedQ,
+          page: mpPage,
+          pageSize: mpPageSize,
+        },
+        controller.signal
+      );
+      setMpOrders(res.records || []);
+      setMpEstTotal(Number(res.estimatedTotal || 0));
+      setMpIsLastPage(Boolean(res.isLastPage));
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setMpError(
+        err instanceof Error ? err.message : 'Gagal memuat riwayat order Shopee/TikTok'
+      );
+    } finally {
+      setIsLoadingMp(false);
+    }
+  }, [activeSubTab, mpChannel, mpDays, mpStatus, mpDebouncedQ, mpPage, mpPageSize]);
+
+  useEffect(() => {
+    loadMarketplaceOrders();
+    return () => {
+      if (mpAbortRef.current) mpAbortRef.current.abort();
+    };
+  }, [loadMarketplaceOrders]);
+
+  useEffect(() => {
+    if (!selectedMp360) {
+      setMpProfile(null);
+      setMpProfileError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setIsLoadingMpProfile(true);
+    setMpProfileError(null);
+    fetchMarketplaceProfile(selectedMp360.channel, selectedMp360.buyerId, 90, controller.signal)
+      .then((prof) => setMpProfile(prof))
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setMpProfileError(err instanceof Error ? err.message : 'Gagal memuat profil 360°');
+      })
+      .finally(() => setIsLoadingMpProfile(false));
+    return () => controller.abort();
+  }, [selectedMp360]);
 
   // Debounce Refill Radar search (350ms)
   useEffect(() => {
@@ -690,6 +786,22 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 {formatNumber(cdpOverview.counts.refillRadarCount)}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('marketplace')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition -mb-px ${
+              activeSubTab === 'marketplace'
+                ? 'border-orange-600 text-orange-700 bg-white/80'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Riwayat Shopee &amp; TikTok</span>
+            <span className="text-3xs font-semibold px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200/80">
+              Live
+            </span>
           </button>
         </div>
       </div>
@@ -1572,17 +1684,21 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('marketplace')}
+                className="text-left p-3 rounded-xl border border-orange-200/80 bg-orange-50/40 hover:bg-orange-50 transition"
+              >
                 <div className="flex items-center justify-between font-bold text-slate-800">
                   <span>Marketplace (Shopee &amp; TikTok)</span>
-                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-3xs">
-                    Golden Records
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-3xs">
+                    Live Read-Only
                   </span>
                 </div>
                 <p className="text-slate-600 mt-1">
-                  Data profil agregat aktif (2022–2025) · Ingestor faktur rinci per-SKU menyusul.
+                  Terhubung ke Pusat Integrasi (843K Shopee + 1,1 Jt TikTok) · Klik untuk lihat riwayat &amp; 360° per akun →
                 </p>
-              </div>
+              </button>
             </div>
           </div>
         </div>
@@ -1884,6 +2000,441 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {/* TAB 4: RIWAYAT SHOPEE & TIKTOK (Lapis 1 — Multi-ID OneID Live Read-Only) */}
+      {activeSubTab === 'marketplace' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-orange-50/40">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="w-4 h-4 text-orange-600" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Riwayat Pesanan Live Shopee &amp; TikTok Shop (CDP Lapis 1)
+                </h3>
+                <p className="text-2xs text-slate-500">
+                  Read-only live dari Pusat Integrasi · Klik akun buyer / tombol 360° untuk lihat seluruh riwayat &amp; SKU akun tersebut
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-white border border-slate-200 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setMpChannel('shopee');
+                  setMpPage(0);
+                }}
+                className={`px-3 py-1 rounded-lg text-2xs font-bold transition ${
+                  mpChannel === 'shopee'
+                    ? 'bg-orange-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Shopee
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMpChannel('tiktok');
+                  setMpPage(0);
+                }}
+                className={`px-3 py-1 rounded-lg text-2xs font-bold transition ${
+                  mpChannel === 'tiktok'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                TikTok Shop
+              </button>
+            </div>
+          </div>
+
+          {/* Search & Filter Toolbar */}
+          <div className="p-3 border-b border-slate-100 bg-slate-50/40 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={mpSearchInput}
+                onChange={(e) => setMpSearchInput(e.target.value)}
+                placeholder={
+                  mpChannel === 'shopee'
+                    ? 'Cari Username Shopee, Order SN, atau No. Resi...'
+                    : 'Cari Order ID TikTok atau No. Resi...'
+                }
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+              />
+            </div>
+
+            <select
+              aria-label="Rentang Waktu Order Marketplace"
+              value={mpDays}
+              onChange={(e) => {
+                setMpDays(Number(e.target.value));
+                setMpPage(0);
+              }}
+              className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-orange-500"
+            >
+              <option value={7}>7 Hari Terakhir</option>
+              <option value={14}>14 Hari Terakhir</option>
+              <option value={30}>30 Hari Terakhir</option>
+              <option value={60}>60 Hari Terakhir</option>
+            </select>
+
+            <select
+              aria-label="Filter Status Order Marketplace"
+              value={mpStatus}
+              onChange={(e) => {
+                setMpStatus(e.target.value as 'paid' | 'completed' | 'all' | 'cancelled');
+                setMpPage(0);
+              }}
+              className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-orange-500"
+            >
+              <option value="paid">Status: PAID / Valid</option>
+              <option value="completed">Completed Saja</option>
+              <option value="all">Semua Status</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+
+            <select
+              aria-label="Baris per Halaman Marketplace"
+              value={mpPageSize}
+              onChange={(e) => {
+                setMpPageSize(Number(e.target.value));
+                setMpPage(0);
+              }}
+              className="px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium"
+            >
+              <option value={25}>25 / hal</option>
+              <option value={50}>50 / hal</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={loadMarketplaceOrders}
+              disabled={isLoadingMp}
+              className="p-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition disabled:opacity-50"
+              title="Refresh data order marketplace"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMp ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          {mpError && (
+            <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{mpError}</span>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[860px]">
+              <thead>
+                <tr className="border-b border-slate-200/80 bg-slate-50/50 text-3xs uppercase tracking-wider text-slate-500 font-semibold">
+                  <th className="py-2.5 px-4">Order ID &amp; Tanggal</th>
+                  <th className="py-2.5 px-3">Akun Buyer (OneID)</th>
+                  <th className="py-2.5 px-3">Rincian SKU &amp; Varian</th>
+                  <th className="py-2.5 px-3">Nominal &amp; Qty</th>
+                  <th className="py-2.5 px-3">Resi &amp; Status</th>
+                  <th className="py-2.5 px-4 text-right">Aksi 360°</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {isLoadingMp && mpOrders.length === 0 ? (
+                  Array.from({ length: 6 }).map((_, idx) => (
+                    <tr key={idx} className="animate-pulse">
+                      <td className="py-3 px-4"><div className="h-3.5 w-32 bg-slate-200 rounded mb-1" /><div className="h-3 w-20 bg-slate-100 rounded" /></td>
+                      <td className="py-3 px-3"><div className="h-3.5 w-28 bg-slate-200 rounded" /></td>
+                      <td className="py-3 px-3"><div className="h-3.5 w-48 bg-slate-200 rounded" /></td>
+                      <td className="py-3 px-3"><div className="h-3.5 w-20 bg-slate-200 rounded" /></td>
+                      <td className="py-3 px-3"><div className="h-5 w-24 bg-slate-200 rounded" /></td>
+                      <td className="py-3 px-4 text-right"><div className="h-7 w-16 bg-slate-200 rounded ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : mpOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-400">
+                      Tidak ada pesanan ditemukan untuk filter &amp; rentang waktu ini.
+                    </td>
+                  </tr>
+                ) : (
+                  mpOrders.map((ord) => {
+                    const isCancelled = ord.status.includes('CANCEL') || ord.status === 'UNPAID';
+                    const isDone = ord.status === 'COMPLETED' || ord.status === 'DELIVERED';
+                    const statusCls = isCancelled
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : isDone
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-sky-50 text-sky-700 border-sky-200';
+                    return (
+                      <tr key={ord.orderId} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900 text-2xs">{ord.orderId}</div>
+                          <div className="text-3xs text-slate-400 font-mono">
+                            {ord.orderDate ? formatDateWIB(ord.orderDate) : '-'}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {ord.buyerId && ord.buyerId !== '-' ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedMp360({ channel: mpChannel, buyerId: ord.buyerId })
+                              }
+                              className="text-left group"
+                            >
+                              <div className="font-semibold text-slate-900 group-hover:text-orange-700 group-hover:underline font-mono text-2xs">
+                                {ord.buyerId}
+                              </div>
+                              <div className="text-3xs text-slate-400 font-mono">{ord.oneId}</div>
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 text-2xs">-</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 max-w-[300px]">
+                          {ord.items.length === 0 ? (
+                            <span className="text-slate-400">-</span>
+                          ) : (
+                            <div className="space-y-0.5">
+                              {ord.items.slice(0, 2).map((it, idx) => (
+                                <div key={idx} className="text-2xs text-slate-700 truncate" title={`${it.qty}x ${it.name} (${it.variation})`}>
+                                  <span className="font-mono font-bold text-slate-900">{it.qty}x</span>{' '}
+                                  <span>{it.variation || it.name}</span>
+                                </div>
+                              ))}
+                              {ord.items.length > 2 && (
+                                <div className="text-3xs text-slate-400">
+                                  +{ord.items.length - 2} SKU lainnya
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900">
+                            {formatCurrencyIDR(ord.totalRp)}
+                          </div>
+                          <div className="text-3xs text-slate-400 font-mono">
+                            {ord.qty} pcs · {ord.paymentMethod}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-3xs font-bold border ${statusCls}`}>
+                            {ord.status}
+                          </span>
+                          {ord.trackingNumber && (
+                            <div className="text-3xs font-mono text-slate-400 mt-0.5">
+                              Resi: {ord.trackingNumber}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={!ord.buyerId || ord.buyerId === '-'}
+                            onClick={() =>
+                              setSelectedMp360({ channel: mpChannel, buyerId: ord.buyerId })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-200 text-2xs font-semibold transition disabled:opacity-40"
+                          >
+                            <Fingerprint className="w-3 h-3" />
+                            <span>360°</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer */}
+          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/40 flex flex-wrap items-center justify-between gap-2 text-2xs text-slate-600">
+            <div>
+              Halaman <strong className="font-mono text-slate-900">{mpPage + 1}</strong> · Menampilkan{' '}
+              <strong className="font-mono text-slate-900">{mpOrders.length}</strong> pesanan
+              {mpEstTotal > 0 && (
+                <span>
+                  {' '}
+                  (estimasi ~<strong className="font-mono text-slate-900">{formatNumber(mpEstTotal)}</strong> order di rentang {mpDays} hari)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={mpPage === 0 || isLoadingMp}
+                onClick={() => setMpPage((p) => Math.max(0, p - 1))}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold disabled:opacity-40 transition"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Prev</span>
+              </button>
+              <button
+                type="button"
+                disabled={mpIsLastPage || isLoadingMp}
+                onClick={() => setMpPage((p) => p + 1)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 font-semibold disabled:opacity-40 transition"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Marketplace Account 360° Slide-Over Drawer (Shopee buyer_username / TikTok user_id) */}
+      {selectedMp360 && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end"
+          onClick={() => setSelectedMp360(null)}
+        >
+          <div
+            className="bg-white w-full max-w-xl h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-3xs font-bold ${
+                      selectedMp360.channel === 'shopee'
+                        ? 'bg-orange-100 text-orange-800'
+                        : 'bg-slate-900 text-white'
+                    }`}
+                  >
+                    {selectedMp360.channel === 'shopee' ? 'Shopee' : 'TikTok Shop'}
+                  </span>
+                  <span className="text-3xs font-mono text-slate-500">
+                    {selectedMp360.channel === 'shopee' ? 'SHP' : 'TTK'}-{selectedMp360.buyerId}
+                  </span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900 font-mono mt-1 truncate">
+                  {selectedMp360.buyerId}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedMp360(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-200/70 text-slate-500"
+                aria-label="Tutup profil 360"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {isLoadingMpProfile ? (
+                <div className="py-12 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <RefreshCw className="w-5 h-5 animate-spin text-orange-600" />
+                  <span>Memuat riwayat pesanan 90 hari terakhir dari Pusat Integrasi...</span>
+                </div>
+              ) : mpProfileError ? (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                  {mpProfileError}
+                </div>
+              ) : mpProfile ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+                      <div className="text-3xs text-slate-500">Total Belanja (90h)</div>
+                      <div className="text-sm font-bold font-mono text-slate-900 mt-0.5">
+                        {formatCurrencyIDR(mpProfile.totalBelanjaRp)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+                      <div className="text-3xs text-slate-500">Order Valid</div>
+                      <div className="text-sm font-bold font-mono text-slate-900 mt-0.5">
+                        {mpProfile.totalOrder}x · {mpProfile.totalQty} pcs
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+                      <div className="text-3xs text-slate-500">Max / 1 Order</div>
+                      <div className="text-sm font-bold font-mono text-slate-900 mt-0.5">
+                        {mpProfile.maxSingleOrderQty} pcs
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl border border-amber-200/80 bg-amber-50/50">
+                      <div className="text-3xs text-amber-800">Est. Habis Parfum</div>
+                      <div className="text-sm font-bold font-mono text-amber-900 mt-0.5">
+                        {mpProfile.predictedRefillDate ? formatDateWIB(mpProfile.predictedRefillDate) : '-'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl border border-slate-200/80 bg-white space-y-1 text-xs">
+                    <div className="text-3xs font-bold uppercase tracking-wider text-slate-400">
+                      Profil Aroma &amp; Produk Favorit
+                    </div>
+                    <div className="font-semibold text-slate-800">{mpProfile.favoriteProduct}</div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {mpProfile.scentBreakdown.map((sc) => (
+                        <span
+                          key={sc.family}
+                          className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-semibold"
+                        >
+                          {sc.family} ({sc.qty} pcs)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-slate-900">
+                      Riwayat Invoice ({mpProfile.orders.length} pesanan dalam 90 hari terakhir)
+                    </div>
+                    {mpProfile.orders.map((ord) => (
+                      <div
+                        key={ord.orderId}
+                        className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/40 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-2xs">
+                          <span className="font-mono font-bold text-slate-900">{ord.orderId}</span>
+                          <span className="font-mono text-slate-500">
+                            {ord.orderDate ? formatDateWIB(ord.orderDate) : '-'} ·{' '}
+                            <strong className="text-slate-800">{ord.status}</strong>
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          {ord.items.map((it, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between gap-2 text-2xs bg-white px-2.5 py-1.5 rounded-lg border border-slate-100"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-800 truncate">
+                                  {it.qty}x {it.variation || it.name}
+                                </div>
+                                {it.sku && (
+                                  <div className="text-3xs font-mono text-slate-400">{it.sku}</div>
+                                )}
+                              </div>
+                              <div className="font-mono font-semibold text-slate-700 shrink-0">
+                                {formatCurrencyIDR(it.price)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between text-3xs text-slate-500 pt-1 border-t border-slate-200/60">
+                          <span>
+                            {ord.paymentMethod}
+                            {ord.trackingNumber ? ` · Resi: ${ord.trackingNumber}` : ''}
+                          </span>
+                          <span className="font-mono font-bold text-slate-900 text-2xs">
+                            Total: {formatCurrencyIDR(ord.totalRp)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
         </div>
       )}
 

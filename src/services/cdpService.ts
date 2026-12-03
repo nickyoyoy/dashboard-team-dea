@@ -36,6 +36,63 @@ export interface CdpRefillRadarResponse {
   isLastPage: boolean;
 }
 
+export interface MarketplaceOrderItem {
+  sku: string;
+  name: string;
+  variation: string;
+  qty: number;
+  price: number;
+  sizeMl: number;
+  scentFamily: string;
+}
+
+export interface MarketplaceOrderRow {
+  orderId: string;
+  channel: 'Shopee' | 'TikTok Shop' | string;
+  buyerId: string;
+  oneId: string;
+  status: string;
+  orderDate: string;
+  createdAt: string;
+  paidAt: string;
+  totalRp: number;
+  qty: number;
+  paymentMethod: string;
+  trackingNumber: string;
+  items: MarketplaceOrderItem[];
+  predictedRefillDate: string;
+}
+
+export interface MarketplaceOrdersResponse {
+  ok: boolean;
+  channel: 'shopee' | 'tiktok';
+  days: number;
+  records: MarketplaceOrderRow[];
+  estimatedTotal: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+}
+
+export interface Marketplace360Profile {
+  oneId: string;
+  channel: 'Shopee' | 'TikTok Shop' | string;
+  buyerId: string;
+  daysWindow: number;
+  totalOrder: number;
+  cancelledOrder: number;
+  totalQty: number;
+  totalBelanjaRp: number;
+  aov: number;
+  maxSingleOrderQty: number;
+  firstOrderDate: string;
+  lastOrderDate: string;
+  predictedRefillDate: string;
+  topScentFamily: string;
+  scentBreakdown: Array<{ family: string; qty: number }>;
+  favoriteProduct: string;
+  orders: MarketplaceOrderRow[];
+}
+
 export interface CdpCountPct {
   count: number;
   pct: number;
@@ -244,4 +301,52 @@ export async function triggerCdpSync(): Promise<{
     throw new Error(json.error || `Gagal sinkronisasi CDP (${res.status})`);
   }
   return json;
+}
+
+export async function fetchMarketplaceOrders(
+  params: {
+    channel: 'shopee' | 'tiktok';
+    days: number;
+    status: 'paid' | 'completed' | 'all' | 'cancelled';
+    q: string;
+    page: number;
+    pageSize: number;
+  },
+  signal?: AbortSignal
+): Promise<MarketplaceOrdersResponse> {
+  const qs = new URLSearchParams();
+  qs.set('action', 'marketplace-orders');
+  qs.set('channel', params.channel);
+  qs.set('days', String(params.days));
+  qs.set('status', params.status);
+  qs.set('limit', String(params.pageSize));
+  qs.set('offset', String(params.page * params.pageSize));
+  if (params.q.trim()) qs.set('q', params.q.trim());
+
+  const res = await fetch(`/api/cdp?${qs.toString()}`, { signal });
+  const json = await res.json();
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Gagal memuat riwayat order marketplace (${res.status})`);
+  }
+  return json;
+}
+
+export async function fetchMarketplaceProfile(
+  channel: 'shopee' | 'tiktok',
+  buyerId: string,
+  days = 90,
+  signal?: AbortSignal
+): Promise<Marketplace360Profile> {
+  const qs = new URLSearchParams();
+  qs.set('action', 'marketplace-profile');
+  qs.set('channel', channel);
+  qs.set('buyerId', buyerId);
+  qs.set('days', String(days));
+
+  const res = await fetch(`/api/cdp?${qs.toString()}`, { signal });
+  const json = await res.json();
+  if (!res.ok || !json.ok || !json.profile) {
+    throw new Error(json.error || `Gagal memuat profil 360° marketplace (${res.status})`);
+  }
+  return json.profile;
 }
