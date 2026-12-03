@@ -830,11 +830,15 @@ async function handleMarketplaceOrders(urlObj) {
   const limit = Math.min(Math.max(isNaN(rawLimit) ? 25 : rawLimit, 1), 100);
   const rawOffset = parseInt(urlObj.searchParams.get('offset') || '0', 10);
   const offset = Math.max(isNaN(rawOffset) ? 0 : rawOffset, 0);
-  const rawDays = parseInt(urlObj.searchParams.get('days') || '14', 10);
-  const days = Math.min(Math.max(isNaN(rawDays) ? 14 : rawDays, 1), 90);
+  const rawDays = parseInt(urlObj.searchParams.get('days') || '7', 10);
+  const days = Math.min(Math.max(isNaN(rawDays) ? 7 : rawDays, 1), 365);
+  const dateFrom = String(urlObj.searchParams.get('dateFrom') || '').trim();
+  const dateTo = String(urlObj.searchParams.get('dateTo') || '').trim();
   const statusFilter = (urlObj.searchParams.get('status') || 'paid').trim().toLowerCase();
   const q = String(urlObj.searchParams.get('q') || '').replace(/[(),*]/g, '').trim();
 
+  const isIsoDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const hasCustomRange = isIsoDate(dateFrom) || isIsoDate(dateTo);
   const sinceIso = new Date(Date.now() - days * 86400 * 1000).toISOString();
   const table = channel === 'shopee' ? 'shopee_orders' : 'tiktok_orders';
   const selectCols =
@@ -844,9 +848,29 @@ async function handleMarketplaceOrders(urlObj) {
 
   const qs = new URLSearchParams();
   qs.set('select', selectCols);
-  qs.set('order', 'update_time.desc');
+  qs.set('order', 'create_time.desc.nullslast');
   qs.set('limit', String(limit));
   qs.set('offset', String(offset));
+
+  const appendDateFilter = () => {
+    if (hasCustomRange) {
+      const andParts = [];
+      if (isIsoDate(dateFrom)) {
+        andParts.push(`create_time.gte.${dateFrom}T00:00:00+07:00`);
+      }
+      if (isIsoDate(dateTo)) {
+        andParts.push(`create_time.lte.${dateTo}T23:59:59+07:00`);
+      }
+      if (andParts.length === 1) {
+        const [col, op, val] = andParts[0].split('.');
+        qs.set(col, `${op}.${val}`);
+      } else if (andParts.length > 1) {
+        qs.set('and', `(${andParts.join(',')})`);
+      }
+    } else {
+      qs.set('create_time', `gte.${sinceIso}`);
+    }
+  };
 
   // If searching exact Order ID or tracking number, don't restrict to short days window
   const isOrderIdQuery = q && /^[A-Z0-9]{10,}$/i.test(q);
@@ -855,19 +879,19 @@ async function handleMarketplaceOrders(urlObj) {
       if (isOrderIdQuery) {
         qs.set('or', `(order_sn.eq.${q},tracking_number.eq.${q},buyer_username.ilike.*${q}*)`);
       } else {
-        qs.set('update_time', `gte.${sinceIso}`);
+        appendDateFilter();
         qs.set('or', `(buyer_username.ilike.*${q}*,order_sn.ilike.*${q}*,tracking_number.ilike.*${q}*)`);
       }
     } else {
       if (isOrderIdQuery) {
         qs.set('or', `(order_id.eq.${q},tracking_number.eq.${q})`);
       } else {
-        qs.set('update_time', `gte.${sinceIso}`);
+        appendDateFilter();
         qs.set('or', `(order_id.ilike.*${q}*,tracking_number.ilike.*${q}*)`);
       }
     }
   } else {
-    qs.set('update_time', `gte.${sinceIso}`);
+    appendDateFilter();
   }
 
   if (statusFilter === 'completed') {

@@ -307,6 +307,8 @@ export async function fetchMarketplaceOrders(
   params: {
     channel: 'shopee' | 'tiktok';
     days: number;
+    dateFrom?: string;
+    dateTo?: string;
     status: 'paid' | 'completed' | 'all' | 'cancelled';
     q: string;
     page: number;
@@ -318,6 +320,8 @@ export async function fetchMarketplaceOrders(
   qs.set('action', 'marketplace-orders');
   qs.set('channel', params.channel);
   qs.set('days', String(params.days));
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
   qs.set('status', params.status);
   qs.set('limit', String(params.pageSize));
   qs.set('offset', String(params.page * params.pageSize));

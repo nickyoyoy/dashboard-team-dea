@@ -138,7 +138,16 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
 
   // Lazy-loaded Live Shopee & TikTok Orders (Lapis 1 — Read-Only from Pusat Integrasi)
   const [mpChannel, setMpChannel] = useState<'shopee' | 'tiktok'>('shopee');
-  const [mpDays, setMpDays] = useState<number>(14);
+  const [mpPeriod, setMpPeriod] = useState<
+    'today' | 'yesterday' | '7d' | '14d' | '30d' | 'this_month' | 'last_month' | 'custom'
+  >('7d');
+  const [mpDateFrom, setMpDateFrom] = useState<string>(() => {
+    const d = new Date(Date.now() + 7 * 3600 * 1000 - 7 * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [mpDateTo, setMpDateTo] = useState<string>(() => {
+    return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  });
   const [mpStatus, setMpStatus] = useState<'paid' | 'completed' | 'all' | 'cancelled'>('paid');
   const [mpSearchInput, setMpSearchInput] = useState<string>('');
   const [mpDebouncedQ, setMpDebouncedQ] = useState<string>('');
@@ -275,19 +284,61 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     return () => clearTimeout(t);
   }, [mpSearchInput]);
 
+  const getMpDateRange = useCallback((): {
+    days: number;
+    dateFrom?: string;
+    dateTo?: string;
+    label: string;
+  } => {
+    const nowWib = new Date(Date.now() + 7 * 3600 * 1000);
+    const fmt = (d: Date) => d.toISOString().slice(0, 10);
+    const todayStr = fmt(nowWib);
+    if (mpPeriod === 'today') {
+      return { days: 1, dateFrom: todayStr, dateTo: todayStr, label: 'Hari Ini' };
+    }
+    if (mpPeriod === 'yesterday') {
+      const y = fmt(new Date(nowWib.getTime() - 86400 * 1000));
+      return { days: 2, dateFrom: y, dateTo: y, label: 'Kemarin' };
+    }
+    if (mpPeriod === 'this_month') {
+      const first = `${todayStr.slice(0, 8)}01`;
+      return { days: 31, dateFrom: first, dateTo: todayStr, label: 'Bulan Ini' };
+    }
+    if (mpPeriod === 'last_month') {
+      const yr = nowWib.getUTCFullYear();
+      const mo = nowWib.getUTCMonth(); // 0-indexed
+      const prevStart = new Date(Date.UTC(mo === 0 ? yr - 1 : yr, mo === 0 ? 11 : mo - 1, 1));
+      const prevEnd = new Date(Date.UTC(yr, mo, 0));
+      return { days: 62, dateFrom: fmt(prevStart), dateTo: fmt(prevEnd), label: 'Bulan Lalu' };
+    }
+    if (mpPeriod === 'custom') {
+      return {
+        days: 90,
+        dateFrom: mpDateFrom || undefined,
+        dateTo: mpDateTo || undefined,
+        label: `${mpDateFrom || '...'} s/d ${mpDateTo || '...'}`,
+      };
+    }
+    const daysNum = mpPeriod === '30d' ? 30 : mpPeriod === '14d' ? 14 : 7;
+    return { days: daysNum, label: `${daysNum} Hari Terakhir` };
+  }, [mpPeriod, mpDateFrom, mpDateTo]);
+
   const loadMarketplaceOrders = useCallback(async () => {
     if (activeSubTab !== 'marketplace') return;
     if (mpAbortRef.current) mpAbortRef.current.abort();
     const controller = new AbortController();
     mpAbortRef.current = controller;
 
+    const range = getMpDateRange();
     setIsLoadingMp(true);
     setMpError(null);
     try {
       const res = await fetchMarketplaceOrders(
         {
           channel: mpChannel,
-          days: mpDays,
+          days: range.days,
+          dateFrom: range.dateFrom,
+          dateTo: range.dateTo,
           status: mpStatus,
           q: mpDebouncedQ,
           page: mpPage,
@@ -306,7 +357,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
     } finally {
       setIsLoadingMp(false);
     }
-  }, [activeSubTab, mpChannel, mpDays, mpStatus, mpDebouncedQ, mpPage, mpPageSize]);
+  }, [activeSubTab, mpChannel, getMpDateRange, mpStatus, mpDebouncedQ, mpPage, mpPageSize]);
 
   useEffect(() => {
     loadMarketplaceOrders();
@@ -2069,18 +2120,58 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
 
             <select
               aria-label="Rentang Waktu Order Marketplace"
-              value={mpDays}
+              value={mpPeriod}
               onChange={(e) => {
-                setMpDays(Number(e.target.value));
+                setMpPeriod(
+                  e.target.value as
+                    | 'today'
+                    | 'yesterday'
+                    | '7d'
+                    | '14d'
+                    | '30d'
+                    | 'this_month'
+                    | 'last_month'
+                    | 'custom'
+                );
                 setMpPage(0);
               }}
               className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-orange-500"
             >
-              <option value={7}>7 Hari Terakhir</option>
-              <option value={14}>14 Hari Terakhir</option>
-              <option value={30}>30 Hari Terakhir</option>
-              <option value={60}>60 Hari Terakhir</option>
+              <option value="today">Hari Ini</option>
+              <option value="yesterday">Kemarin</option>
+              <option value="7d">7 Hari Terakhir</option>
+              <option value="14d">14 Hari Terakhir</option>
+              <option value="30d">30 Hari Terakhir</option>
+              <option value="this_month">Bulan Ini (MTD)</option>
+              <option value="last_month">Bulan Lalu</option>
+              <option value="custom">Custom Tanggal...</option>
             </select>
+
+            {mpPeriod === 'custom' && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  aria-label="Dari Tanggal"
+                  value={mpDateFrom}
+                  onChange={(e) => {
+                    setMpDateFrom(e.target.value);
+                    setMpPage(0);
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono rounded-xl border border-orange-200 bg-orange-50/30 text-slate-800 focus:bg-white focus:outline-none focus:border-orange-500"
+                />
+                <span className="text-2xs text-slate-400">s/d</span>
+                <input
+                  type="date"
+                  aria-label="Sampai Tanggal"
+                  value={mpDateTo}
+                  onChange={(e) => {
+                    setMpDateTo(e.target.value);
+                    setMpPage(0);
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-mono rounded-xl border border-orange-200 bg-orange-50/30 text-slate-800 focus:bg-white focus:outline-none focus:border-orange-500"
+                />
+              </div>
+            )}
 
             <select
               aria-label="Filter Status Order Marketplace"
@@ -2259,7 +2350,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               {mpEstTotal > 0 && (
                 <span>
                   {' '}
-                  (estimasi ~<strong className="font-mono text-slate-900">{formatNumber(mpEstTotal)}</strong> order di rentang {mpDays} hari)
+                  (estimasi ~<strong className="font-mono text-slate-900">{formatNumber(mpEstTotal)}</strong> order pada periode {getMpDateRange().label})
                 </span>
               )}
             </div>
