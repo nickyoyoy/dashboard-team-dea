@@ -644,7 +644,7 @@ async function handleProfile(cfg, headers, rawPhone) {
   }
 
   const historicalSummary =
-    histOrderCount > 0
+    histOrders.length === 0 && histOrderCount > 0
       ? {
           orderCount: histOrderCount,
           qty: Math.max(0, totalQty - detailedQty),
