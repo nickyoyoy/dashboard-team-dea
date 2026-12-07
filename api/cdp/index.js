@@ -927,9 +927,12 @@ async function handleMarketplaceOrders(urlObj) {
   }
 
   if (statusFilter === 'completed') {
-    qs.set('status', 'eq.COMPLETED');
+    qs.set(
+      'status',
+      channel === 'shopee' ? 'eq.COMPLETED' : 'in.(COMPLETED,DELIVERED)'
+    );
   } else if (statusFilter === 'cancelled') {
-    qs.set('status', 'in.(CANCELLED,IN_CANCEL)');
+    qs.set('status', 'in.(CANCELLED,CANCELED,IN_CANCEL)');
   } else if (statusFilter === 'paid') {
     if (channel === 'shopee') {
       qs.set('status', 'in.(COMPLETED,SHIPPED,PROCESSED,READY_TO_SHIP,TO_CONFIRM_RECEIVE)');
@@ -966,7 +969,9 @@ async function handleMarketplaceOrders(urlObj) {
     records,
     estimatedTotal,
     isFirstPage: offset === 0,
-    isLastPage: records.length < limit,
+    isLastPage:
+      records.length < limit ||
+      (estimatedTotal > 0 && offset + records.length >= estimatedTotal),
   };
 }
 
@@ -992,8 +997,8 @@ async function handleMarketplaceProfile(urlObj) {
 
   const qs = new URLSearchParams();
   qs.set('select', selectCols);
-  qs.set('update_time', `gte.${sinceIso}`);
-  qs.set('order', 'update_time.desc');
+  qs.set('create_time', `gte.${sinceIso}`);
+  qs.set('order', 'create_time.desc.nullslast');
   qs.set('limit', '100');
   if (channel === 'shopee') {
     qs.set('buyer_username', `eq.${buyerId}`);
