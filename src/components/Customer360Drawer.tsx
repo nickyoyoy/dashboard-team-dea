@@ -587,53 +587,88 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                     })}
 
                     {/* Rekap Historis Marketplace (2022–2025) */}
-                    {showHistoricalCard && profile.historicalSummary && (
-                      <div className="p-3.5 bg-amber-50/40 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-3xs font-bold">
-                              Arsip Historis ({profile.historicalSummary.years.join(', ') || '2022–2025'})
-                            </span>
-                            {profile.historicalSummary.channels.map((ch) => (
-                              <span
-                                key={ch}
-                                className="px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-3xs font-semibold"
-                              >
-                                {ch}
-                              </span>
-                            ))}
-                          </div>
-                          <div className="font-mono text-xs font-bold text-slate-900">
-                            {formatCurrencyIDR(profile.historicalSummary.totalBelanjaRp)}
-                          </div>
-                        </div>
+                    {showHistoricalCard && profile.historicalSummary && (() => {
+                      const hist = profile.historicalSummary;
+                      const allBreakdown = hist.channelBreakdown || [];
+                      const visibleBreakdown = allBreakdown.filter((b) => {
+                        if (orderChannelTab === 'all') return true;
+                        return classifyOrderChannel(b.channel) === orderChannelTab;
+                      });
+                      const isChannelFiltered = orderChannelTab !== 'all' && visibleBreakdown.length > 0;
 
-                        <div className="pl-2.5 border-l-2 border-amber-300 space-y-2 text-2xs">
-                          <div className="font-semibold text-slate-800">
-                            {formatNumber(profile.historicalSummary.orderCount)}x pesanan historis ·{' '}
-                            <span className="font-mono">{formatNumber(profile.historicalSummary.qty)} pcs</span>
-                            {profile.historicalSummary.favoriteProduct && (
-                              <span className="text-slate-600 font-normal">
-                                {' '}
-                                · Produk dominan:{' '}
-                                <strong className="text-slate-900">
-                                  {profile.historicalSummary.favoriteProduct}
-                                </strong>
+                      const sumAllOrders = allBreakdown.reduce((s, b) => s + b.orderCount, 0);
+                      const sumAllQty = allBreakdown.reduce((s, b) => s + b.qty, 0);
+                      const sumAllRp = allBreakdown.reduce((s, b) => s + b.totalBelanjaRp, 0);
+                      const zeroRpChannels = allBreakdown.filter((b) => b.totalBelanjaRp === 0 && b.orderCount > 0);
+
+                      const headerOrders = isChannelFiltered
+                        ? visibleBreakdown.reduce((s, b) => s + b.orderCount, 0)
+                        : hist.orderCount;
+                      const headerQty = isChannelFiltered
+                        ? visibleBreakdown.reduce((s, b) => s + b.qty, 0)
+                        : hist.qty;
+                      const headerRp = isChannelFiltered
+                        ? visibleBreakdown.reduce((s, b) => s + b.totalBelanjaRp, 0)
+                        : hist.totalBelanjaRp;
+
+                      const hasOrderDiff = allBreakdown.length > 0 && sumAllOrders !== hist.orderCount;
+                      const hasRpDiff =
+                        allBreakdown.length > 0 &&
+                        sumAllRp > 0 &&
+                        Math.abs(sumAllRp - hist.totalBelanjaRp) > 1000;
+
+                      return (
+                        <div className="p-3.5 bg-amber-50/40 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-3xs font-bold">
+                                Arsip Historis ({hist.years.join(', ') || '2022–2025'})
                               </span>
-                            )}
+                              {(isChannelFiltered
+                                ? visibleBreakdown.map((b) => b.channel)
+                                : hist.channels
+                              ).map((ch) => (
+                                <span
+                                  key={ch}
+                                  className="px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-3xs font-semibold"
+                                >
+                                  {ch}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="text-right">
+                              <div className="font-mono text-xs font-bold text-slate-900">
+                                {headerRp > 0
+                                  ? formatCurrencyIDR(headerRp)
+                                  : 'Nominal tdk tercatat di raw'}
+                              </div>
+                              {!isChannelFiltered && allBreakdown.length > 0 && (
+                                <div className="text-3xs text-slate-500">
+                                  Rekap Master DB lama
+                                </div>
+                              )}
+                            </div>
                           </div>
 
-                          {(() => {
-                            const breakdown = (profile.historicalSummary.channelBreakdown || []).filter(
-                              (b) => {
-                                if (orderChannelTab === 'all') return true;
-                                return classifyOrderChannel(b.channel) === orderChannelTab;
-                              }
-                            );
-                            if (breakdown.length === 0) return null;
-                            return (
+                          <div className="pl-2.5 border-l-2 border-amber-300 space-y-2 text-2xs">
+                            <div className="font-semibold text-slate-800">
+                              {formatNumber(headerOrders)}x{' '}
+                              {isChannelFiltered ? 'invoice unik' : 'pesanan tercatat (Master DB)'} ·{' '}
+                              <span className="font-mono">{formatNumber(headerQty)} pcs</span>
+                              {hist.favoriteProduct && (
+                                <span className="text-slate-600 font-normal">
+                                  {' '}
+                                  · Produk dominan:{' '}
+                                  <strong className="text-slate-900">
+                                    {hist.favoriteProduct}
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
+
+                            {visibleBreakdown.length > 0 && (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
-                                {breakdown.map((b) => {
+                                {visibleBreakdown.map((b) => {
                                   const kind = classifyOrderChannel(b.channel);
                                   const pillCls =
                                     kind === 'shopee'
@@ -651,12 +686,18 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                                           {b.channel}
                                         </span>
                                         <span className="font-mono font-bold text-slate-900 text-2xs">
-                                          {b.totalBelanjaRp > 0 ? formatCurrencyIDR(b.totalBelanjaRp) : `${formatNumber(b.orderCount)}x order`}
+                                          {b.totalBelanjaRp > 0 ? (
+                                            formatCurrencyIDR(b.totalBelanjaRp)
+                                          ) : (
+                                            <span className="text-slate-500 font-sans font-semibold text-3xs">
+                                              Nominal tdk tercatat
+                                            </span>
+                                          )}
                                         </span>
                                       </div>
                                       <div className="text-3xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                         <span className="font-semibold text-slate-800">
-                                          {formatNumber(b.orderCount)}x order · {formatNumber(b.qty)} pcs
+                                          {formatNumber(b.orderCount)}x invoice unik · {formatNumber(b.qty)} pcs
                                         </span>
                                         {(b.firstOrderDate || b.lastOrderDate) && (
                                           <span>
@@ -677,21 +718,44 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                                   );
                                 })}
                               </div>
-                            );
-                          })()}
+                            )}
 
-                          <div className="text-3xs text-slate-500">
-                            {profile.historicalSummary.firstOrderDate &&
-                            profile.historicalSummary.firstOrderDate !== '-'
-                              ? `Order pertama tercatat: ${formatDateWIB(
-                                  profile.historicalSummary.firstOrderDate
-                                )} · `
-                              : ''}
-                            Breakdown per channel dari arsip raw marketplace (2022–2025).
+                            {/* Penjelasan transparan perhitungan agar tidak ambigu */}
+                            {!isChannelFiltered && allBreakdown.length > 0 && (hasOrderDiff || hasRpDiff || zeroRpChannels.length > 0) && (
+                              <div className="rounded-lg bg-amber-100/60 border border-amber-200/80 px-2.5 py-2 text-3xs text-amber-950 leading-relaxed space-y-0.5">
+                                <div className="font-bold">Catatan Perhitungan (Anti-Ambigu):</div>
+                                <div>
+                                  • <strong>Breakdown Channel (File Raw):</strong>{' '}
+                                  <span className="font-mono font-semibold">{formatNumber(sumAllOrders)}x</span> invoice unik ({formatNumber(sumAllQty)} pcs) · Total tercatat{' '}
+                                  <span className="font-mono font-semibold">{formatCurrencyIDR(sumAllRp)}</span>
+                                  {zeroRpChannels.length > 0 && (
+                                    <span>
+                                      {' '}
+                                      (+ {zeroRpChannels.map((z) => `${z.orderCount}x ${z.channel}`).join(', ')} yang tidak mencantumkan kolom harga di file Excel raw 2023/2025)
+                                    </span>
+                                  )}.
+                                </div>
+                                {(hasOrderDiff || hasRpDiff) && (
+                                  <div>
+                                    • <strong>Kenapa beda dengan Rekap Master DB ({formatNumber(hist.orderCount)}x · {formatCurrencyIDR(hist.totalBelanjaRp)})?</strong>{' '}
+                                    {hist.orderCount > sumAllOrders
+                                      ? 'Pada import Master DB lama, 1 invoice yang berisi beberapa SKU dihitung per baris Excel (sehingga order & nominal multi-SKU terhitung ganda), sedangkan breakdown di atas sudah dideduplikasi per No. Pesanan.'
+                                      : 'Sebagian order historis memiliki nominal/baris tambahan di rekap Master DB yang tidak tercantum di file raw per-channel.'}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="text-3xs text-slate-500">
+                              {hist.firstOrderDate && hist.firstOrderDate !== '-'
+                                ? `Order pertama tercatat: ${formatDateWIB(hist.firstOrderDate)} · `
+                                : ''}
+                              Breakdown per channel dari arsip raw marketplace (2022–2025).
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 )}
               </div>
