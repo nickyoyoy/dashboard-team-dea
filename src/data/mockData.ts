@@ -436,7 +436,7 @@ export const mockCrmSummary: CrmSummary = {
   closingWonUnik,
   conversionRateTim,
   pengaliConversionTim,
-  leaderName: 'Ferry Hendra',
+  leaderName: 'Leader',
   leaderTarifPct,
   leaderKomisiOmzet,
   leaderBonusConversion,

@@ -303,7 +303,7 @@ export function computeCrmSummary(
       };
     });
 
-  // Leader Calculation (Ferry Hendra)
+  // Leader Calculation
   const leaderTarifPct = getLeaderOmzetRate(timCapaianPct);
   const leaderKomisiOmzet = Math.floor(timActualOmzet * leaderTarifPct);
   const leaderBonusConversion = Math.floor(closingWonUnik * 1500);
@@ -326,7 +326,7 @@ export function computeCrmSummary(
     closingWonUnik,
     conversionRateTim,
     pengaliConversionTim,
-    leaderName: 'Ferry Hendra',
+    leaderName: 'Leader',
     leaderTarifPct,
     leaderKomisiOmzet,
     leaderBonusConversion,

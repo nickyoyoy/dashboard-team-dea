@@ -180,7 +180,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-2xs font-medium text-slate-500 truncate">
-                Komisi leader ({summary.leaderName})
+                Komisi leader
               </span>
               <span className="inline-flex items-center text-2xs font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/60 tabular-nums shrink-0">
                 Tarif {formatPercent(summary.leaderTarifPct, 1)}
