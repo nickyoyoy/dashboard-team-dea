@@ -522,9 +522,20 @@ async function handleProfile(cfg, headers, rawPhone) {
     topScentFamily = parseFragranceMeta(master['Produk Favorit'], master['Produk Favorit']).scentFamily;
   }
 
-  const totalOrder = Number(master?.['Total Order'] || orders.length || 0);
-  const totalQty = Number(master?.['Total Qty'] || 0);
-  const totalBelanjaRp = Number(master?.['Total Belanja Rp'] || 0);
+  const rawTotalOrder = Number(master?.['Total Order'] || orders.length || 0);
+  const rawTotalQty = Number(master?.['Total Qty'] || 0);
+  const rawTotalBelanjaRp = Number(master?.['Total Belanja Rp'] || 0);
+  const detailedQtyCheck = orders.reduce((s, o) => s + (Number(o.TotalQty) || 0), 0);
+  const detailedSpendCheck = orders.reduce((s, o) => s + (Number(o.TotalAmountRp) || 0), 0);
+  const hasCompleteItemizedData =
+    histOrders.length > 0 && rawTotalQty > 0 && rawTotalQty <= detailedQtyCheck;
+
+  const totalOrder = hasCompleteItemizedData ? orders.length : rawTotalOrder;
+  const totalQty = hasCompleteItemizedData ? detailedQtyCheck : rawTotalQty;
+  const totalBelanjaRp =
+    hasCompleteItemizedData && detailedSpendCheck > 0
+      ? detailedSpendCheck
+      : rawTotalBelanjaRp;
   const lastOrderDate =
     orders[0]?.OrderDate || String(master?.['Terakhir Belanja'] || '').trim();
   const firstOrderDate =
