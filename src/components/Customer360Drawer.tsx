@@ -529,12 +529,18 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                               {ord.HandledBy && (
                                 <span className="inline-flex items-center gap-1 text-3xs text-slate-500">
                                   <UserCheck className="w-3 h-3" />
-                                  CS: {ord.HandledBy}
+                                  {ord.HandledBy.startsWith('Arsip') ? ord.HandledBy : `CS: ${ord.HandledBy}`}
                                 </span>
                               )}
                             </div>
                             <div className="font-mono text-xs font-bold text-slate-900">
-                              {formatCurrencyIDR(ord.TotalAmountRp)}
+                              {ord.TotalAmountRp > 0 ? (
+                                formatCurrencyIDR(ord.TotalAmountRp)
+                              ) : (
+                                <span className="font-sans text-3xs font-semibold text-slate-400">
+                                  Nominal tdk tercatat
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -561,9 +567,11 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                                       {it.ScentFamily}
                                     </span>
                                   </div>
-                                  <span className="font-mono text-slate-600 shrink-0">
-                                    {formatCurrencyIDR(it.SubtotalRp)}
-                                  </span>
+                                  {it.SubtotalRp > 0 && (
+                                    <span className="font-mono text-slate-600 shrink-0">
+                                      {formatCurrencyIDR(it.SubtotalRp)}
+                                    </span>
+                                  )}
                                 </div>
                               ))}
                             </div>

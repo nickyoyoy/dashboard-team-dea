@@ -405,8 +405,8 @@ async function handleProfile(cfg, headers, rawPhone) {
   ]);
 
   const master = (custRes?.list || [])[0] || null;
-  const orders = ordRes?.list || [];
-  const items = itemRes?.list || [];
+  const baseOrders = ordRes?.list || [];
+  const baseItems = itemRes?.list || [];
   const rawIdentities = idRes?.list || [];
   const identities = rawIdentities.filter(
     (n) => !String(n?.IdentityType || '').startsWith('HIST_')
@@ -415,6 +415,83 @@ async function handleProfile(cfg, headers, rawPhone) {
     String(n?.IdentityType || '').startsWith('HIST_')
   );
   const interactions = intRes?.list || [];
+
+  // Unpack itemized 2022-2025 historical orders stored in HIST_* identity rows
+  const histOrders = [];
+  const histItems = [];
+  const existingOrderIds = new Set(baseOrders.map((o) => String(o.OrderId || '')));
+  for (const r of histChannelRows) {
+    let parsed = {};
+    try {
+      parsed = JSON.parse(r.IdentityValue || '{}');
+    } catch {
+      parsed = {};
+    }
+    const rawType = String(r.IdentityType || '').replace(/^HIST_/, '');
+    const fallbackName =
+      rawType === 'TIKTOK'
+        ? 'TikTok Shop'
+        : rawType === 'SHOPEE'
+        ? 'Shopee'
+        : rawType.charAt(0) + rawType.slice(1).toLowerCase();
+    const chName = String(r.DisplayName || fallbackName).trim();
+    const rawOrdList = Array.isArray(parsed.orders) ? parsed.orders : [];
+    for (const entry of rawOrdList) {
+      if (!Array.isArray(entry)) continue;
+      const [ordId, ordDate, ordRp, rawOrdItems] = entry;
+      const oid = String(ordId || '').trim();
+      if (!oid || existingOrderIds.has(oid)) continue;
+      existingOrderIds.add(oid);
+
+      const itemList = Array.isArray(rawOrdItems) ? rawOrdItems : [];
+      const builtItems = itemList.map((it, idx) => {
+        const prodName = String((Array.isArray(it) ? it[0] : '') || 'Produk Scentplus').trim();
+        const qty = Math.max(1, Number(Array.isArray(it) ? it[1] : 1) || 1);
+        const price = Number(Array.isArray(it) ? it[2] : 0) || 0;
+        const meta = parseFragranceMeta(prodName, prodName);
+        return {
+          ItemKey: `HIST:${oid}:${idx}`,
+          OrderId: oid,
+          OneId: oneId,
+          CustomerPhone: phone,
+          OrderDate: String(ordDate || ''),
+          Channel: chName,
+          SkuCode: prodName,
+          ProductName: prodName,
+          SizeMl: meta.sizeMl,
+          ScentFamily: meta.scentFamily,
+          Qty: qty,
+          UnitPriceRp: price,
+          SubtotalRp: price,
+        };
+      });
+      histItems.push(...builtItems);
+      histOrders.push({
+        OrderId: oid,
+        OneId: oneId,
+        CustomerPhone: phone,
+        CustomerName: String(master?.['Nama Customer'] || '').trim(),
+        Channel: chName,
+        OrderDate: String(ordDate || ''),
+        OrderTimestamp: String(ordDate || ''),
+        TotalAmountRp: Number(ordRp) || 0,
+        DiscountRp: 0,
+        TotalQty: builtItems.reduce((s, it) => s + it.Qty, 0) || 1,
+        PaymentStatus: 'PAID',
+        ShippingProvince: String(master?.['Provinsi'] || '').trim(),
+        ShippingCity: '',
+        ItemsSummary: builtItems.map((it) => `${it.Qty}x ${it.ProductName}`).join(', '),
+        HandledBy: 'Arsip 2022–2025',
+        CampaignName: '',
+        PredictedRefillDate: '',
+      });
+    }
+  }
+
+  const orders = [...baseOrders, ...histOrders].sort((a, b) =>
+    String(b.OrderDate || '').localeCompare(String(a.OrderDate || ''))
+  );
+  const items = [...baseItems, ...histItems];
 
   // Derive channels from master + itemized orders
   const channelSet = new Set();
