@@ -206,6 +206,16 @@ export interface CdpInteractionRow {
   OccurredAt: string;
 }
 
+export interface CdpHistoricalChannelBreakdown {
+  channel: string;
+  orderCount: number;
+  qty: number;
+  totalBelanjaRp: number;
+  firstOrderDate: string;
+  lastOrderDate: string;
+  favoriteProduct: string;
+}
+
 export interface CdpHistoricalSummary {
   orderCount: number;
   qty: number;
@@ -214,6 +224,7 @@ export interface CdpHistoricalSummary {
   years: string[];
   firstOrderDate: string;
   favoriteProduct: string;
+  channelBreakdown?: CdpHistoricalChannelBreakdown[];
 }
 
 export interface CdpCustomer360Profile {

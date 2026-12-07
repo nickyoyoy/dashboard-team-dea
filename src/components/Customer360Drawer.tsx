@@ -608,7 +608,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                           </div>
                         </div>
 
-                        <div className="pl-2.5 border-l-2 border-amber-300 space-y-1 text-2xs">
+                        <div className="pl-2.5 border-l-2 border-amber-300 space-y-2 text-2xs">
                           <div className="font-semibold text-slate-800">
                             {formatNumber(profile.historicalSummary.orderCount)}x pesanan historis ·{' '}
                             <span className="font-mono">{formatNumber(profile.historicalSummary.qty)} pcs</span>
@@ -622,6 +622,64 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                               </span>
                             )}
                           </div>
+
+                          {(() => {
+                            const breakdown = (profile.historicalSummary.channelBreakdown || []).filter(
+                              (b) => {
+                                if (orderChannelTab === 'all') return true;
+                                return classifyOrderChannel(b.channel) === orderChannelTab;
+                              }
+                            );
+                            if (breakdown.length === 0) return null;
+                            return (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                                {breakdown.map((b) => {
+                                  const kind = classifyOrderChannel(b.channel);
+                                  const pillCls =
+                                    kind === 'shopee'
+                                      ? 'bg-orange-50 text-orange-700 border-orange-200'
+                                      : kind === 'tiktok'
+                                        ? 'bg-slate-900 text-white border-slate-800'
+                                        : 'bg-slate-100 text-slate-700 border-slate-200';
+                                  return (
+                                    <div
+                                      key={b.channel}
+                                      className="rounded-lg bg-white/90 border border-amber-200/80 px-2.5 py-2 space-y-1"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className={`px-1.5 py-0.5 rounded border text-3xs font-bold ${pillCls}`}>
+                                          {b.channel}
+                                        </span>
+                                        <span className="font-mono font-bold text-slate-900 text-2xs">
+                                          {b.totalBelanjaRp > 0 ? formatCurrencyIDR(b.totalBelanjaRp) : `${formatNumber(b.orderCount)}x order`}
+                                        </span>
+                                      </div>
+                                      <div className="text-3xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        <span className="font-semibold text-slate-800">
+                                          {formatNumber(b.orderCount)}x order · {formatNumber(b.qty)} pcs
+                                        </span>
+                                        {(b.firstOrderDate || b.lastOrderDate) && (
+                                          <span>
+                                            ({b.firstOrderDate ? formatDateWIB(b.firstOrderDate) : '...'}
+                                            {b.lastOrderDate && b.lastOrderDate !== b.firstOrderDate
+                                              ? ` – ${formatDateWIB(b.lastOrderDate)}`
+                                              : ''}
+                                            )
+                                          </span>
+                                        )}
+                                      </div>
+                                      {b.favoriteProduct && (
+                                        <div className="text-3xs text-slate-500 truncate">
+                                          Top: <span className="font-medium text-slate-700">{b.favoriteProduct}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
+
                           <div className="text-3xs text-slate-500">
                             {profile.historicalSummary.firstOrderDate &&
                             profile.historicalSummary.firstOrderDate !== '-'
@@ -629,7 +687,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                                   profile.historicalSummary.firstOrderDate
                                 )} · `
                               : ''}
-                            Rekap gabungan dari Master Database historis (belum memiliki nomor invoice satuan).
+                            Breakdown per channel dari arsip raw marketplace (2022–2025).
                           </div>
                         </div>
                       </div>

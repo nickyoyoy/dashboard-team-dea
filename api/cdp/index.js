@@ -407,7 +407,13 @@ async function handleProfile(cfg, headers, rawPhone) {
   const master = (custRes?.list || [])[0] || null;
   const orders = ordRes?.list || [];
   const items = itemRes?.list || [];
-  const identities = idRes?.list || [];
+  const rawIdentities = idRes?.list || [];
+  const identities = rawIdentities.filter(
+    (n) => !String(n?.IdentityType || '').startsWith('HIST_')
+  );
+  const histChannelRows = rawIdentities.filter((n) =>
+    String(n?.IdentityType || '').startsWith('HIST_')
+  );
   const interactions = intRes?.list || [];
 
   // Derive channels from master + itemized orders
@@ -520,6 +526,46 @@ async function handleProfile(cfg, headers, rawPhone) {
     .map((s) => s.trim())
     .filter((y) => y && y !== '2026');
 
+  const channelBreakdown = histChannelRows
+    .map((r) => {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(r.IdentityValue || '{}');
+      } catch {
+        parsed = {};
+      }
+      const rawType = String(r.IdentityType || '').replace(/^HIST_/, '');
+      const fallbackName =
+        rawType === 'TIKTOK'
+          ? 'TikTok Shop'
+          : rawType === 'SHOPEE'
+          ? 'Shopee'
+          : rawType.charAt(0) + rawType.slice(1).toLowerCase();
+      return {
+        channel: String(r.DisplayName || fallbackName).trim(),
+        orderCount: Number(parsed.o) || 0,
+        qty: Number(parsed.q) || 0,
+        totalBelanjaRp: Number(parsed.r) || 0,
+        firstOrderDate: String(r.FirstSeenAt || ''),
+        lastOrderDate: String(r.LastSeenAt || ''),
+        favoriteProduct: String(parsed.p || ''),
+      };
+    })
+    .filter((b) => b.orderCount > 0 || b.qty > 0)
+    .sort((a, b) => b.orderCount - a.orderCount);
+
+  if (histOrderCount > 0 && channelBreakdown.length === 0 && histChannels.length === 1) {
+    channelBreakdown.push({
+      channel: histChannels[0].toLowerCase().includes('tiktok') ? 'TikTok Shop' : histChannels[0],
+      orderCount: histOrderCount,
+      qty: Math.max(0, totalQty - detailedQty),
+      totalBelanjaRp: Math.max(0, totalBelanjaRp - detailedSpendRp),
+      firstOrderDate,
+      lastOrderDate: '',
+      favoriteProduct: String(master?.['Produk Favorit'] || '').trim(),
+    });
+  }
+
   const historicalSummary =
     histOrderCount > 0
       ? {
@@ -536,6 +582,7 @@ async function handleProfile(cfg, headers, rawPhone) {
                   .filter(Boolean),
           firstOrderDate,
           favoriteProduct: String(master?.['Produk Favorit'] || '').trim(),
+          channelBreakdown,
         }
       : null;
 
