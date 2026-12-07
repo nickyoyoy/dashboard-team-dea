@@ -594,6 +594,25 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                       );
                     })}
 
+                    {/* Subtle note when Master DB records extra orders not in raw archive */}
+                    {orderChannelTab === 'all' && !showHistoricalCard && profile.totalOrder > ordersList.length && (() => {
+                      const diffOrders = profile.totalOrder - ordersList.length;
+                      const sumLoadedRp = ordersList.reduce((s, o) => s + (Number(o.TotalAmountRp) || 0), 0);
+                      const diffRp = Math.max(0, profile.totalBelanjaRp - sumLoadedRp);
+                      return (
+                        <div className="px-3.5 py-2.5 bg-slate-50/80 text-3xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            + <strong>{formatNumber(diffOrders)}x order historis tambahan</strong> tercatat di Master Database (file invoice mentah tidak tersedia di arsip Drive D).
+                          </span>
+                          {diffRp > 0 && (
+                            <span className="font-mono font-semibold text-slate-700">
+                              +{formatCurrencyIDR(diffRp)}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {/* Rekap Historis Marketplace (2022–2025) */}
                     {showHistoricalCard && profile.historicalSummary && (() => {
                       const hist = profile.historicalSummary;
