@@ -476,6 +476,8 @@ function buildNocoWhere(params) {
       clauses.push(`(Tahun Aktif,like,%2025%)`);
     } else if (tahun === '2025_only') {
       clauses.push(`(Tahun Aktif,eq,2025)`);
+    } else if (tahun === '2024') {
+      clauses.push(`(Tahun Aktif,like,%2024%)`);
     } else if (tahun === '2024_only') {
       clauses.push(`(Tahun Aktif,eq,2024)`);
     } else if (tahun === '2023') {

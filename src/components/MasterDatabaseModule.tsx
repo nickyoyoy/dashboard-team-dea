@@ -985,15 +985,20 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
             >
               <option value="all">Tahun Aktif: Semua (2022–2026)</option>
-              <option value="2026">Aktif 2026 — WA Commerce ({formatNumber(liveActive2026)})</option>
-              <option value="loyal">Loyal Lintas Tahun 2022–2026 (8.980)</option>
-              <option value="2025">Aktif 2025 (22.631)</option>
-              <option value="2025_only">Baru di 2025 Saja (19.726)</option>
-              <option value="2024_only">Win-Back 2024 Saja (224.287)</option>
-              <option value="2023">Aktif 2023 (89.001)</option>
-              <option value="2023_only">Ultra Win-Back 2023 Saja (83.877)</option>
-              <option value="2022">Aktif 2022 (11.376)</option>
-              <option value="2022_only">Ultra Win-Back 2022 Saja (10.095)</option>
+              <optgroup label="Pernah Belanja di Tahun">
+                <option value="2026">Tahun 2026 ({formatNumber(liveActive2026)})</option>
+                <option value="2025">Tahun 2025 (22.631)</option>
+                <option value="2024">Tahun 2024</option>
+                <option value="2023">Tahun 2023 (89.001)</option>
+                <option value="2022">Tahun 2022 (11.376)</option>
+              </optgroup>
+              <optgroup label="Khusus / Lintas Tahun">
+                <option value="loyal">Loyal Multi-Tahun (8.980)</option>
+                <option value="2025_only">Hanya Tahun 2025 Saja (19.726)</option>
+                <option value="2024_only">Hanya Tahun 2024 Saja (224.287)</option>
+                <option value="2023_only">Hanya Tahun 2023 Saja (83.877)</option>
+                <option value="2022_only">Hanya Tahun 2022 Saja (10.095)</option>
+              </optgroup>
             </select>
 
             {/* Tier Spender */}

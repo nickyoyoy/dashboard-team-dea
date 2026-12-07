@@ -47,6 +47,7 @@ export type TahunFilter =
   | '2026'
   | '2025'
   | '2025_only'
+  | '2024'
   | '2024_only'
   | '2023'
   | '2023_only'
