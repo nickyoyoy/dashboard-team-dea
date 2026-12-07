@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   XCircle,
   Percent,
-  Crown,
   Calendar,
   ArrowUpRight,
 } from 'lucide-react';
@@ -108,8 +107,8 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         </div>
       </div>
 
-      {/* 4 Executive KPI Cards (Compact OpsFlow Tinted Squircle Style) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* 3 Executive KPI Cards (Compact OpsFlow Tinted Squircle Style) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         {/* Card 1: Total Omzet Valid CRM (Blue Tint) */}
         <div className="bg-gradient-to-br from-blue-50/50 via-white to-white rounded-xl p-3.5 border border-blue-100/90 shadow-card flex items-center gap-3">
           <div
@@ -164,36 +163,12 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               {formatCurrencyIDR(summary.totalPayoutTim)}
             </div>
             <div className="text-2xs text-slate-500 truncate mt-0.5">
-              {summary.csList.length} CS + {summary.leaderName}
+              {summary.csList.length} CS aktif
             </div>
           </div>
         </div>
 
-        {/* Card 3: Leader Payout (Amber Tint) */}
-        <div className="bg-gradient-to-br from-amber-50/50 via-white to-white rounded-xl p-3.5 border border-amber-100/90 shadow-card flex items-center gap-3">
-          <div
-            className="w-9 h-9 rounded-xl bg-amber-100/80 border border-amber-200/60 text-amber-600 flex items-center justify-center shrink-0"
-            aria-hidden="true"
-          >
-            <Crown className="w-4 h-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-2xs font-medium text-slate-500 truncate">
-                Komisi leader
-              </span>
-              <span className="inline-flex items-center text-2xs font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/60 tabular-nums shrink-0">
-                Tarif {formatPercent(summary.leaderTarifPct, 1)}
-              </span>
-            </div>
-            <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight tabular-nums mt-0.5 truncate">
-              {formatCurrencyIDR(summary.leaderBersih)}
-            </div>
-            <div className="text-2xs text-slate-500 truncate mt-0.5">Net Payout</div>
-          </div>
-        </div>
-
-        {/* Card 4: Potongan Sistem 5% (Rose Tint) */}
+        {/* Card 3: Potongan Sistem 5% (Rose Tint) */}
         <div className="bg-gradient-to-br from-rose-50/50 via-white to-white rounded-xl p-3.5 border border-rose-100/90 shadow-card flex items-center gap-3">
           <div
             className="w-9 h-9 rounded-xl bg-rose-100/80 border border-rose-200/60 text-rose-600 flex items-center justify-center shrink-0"
@@ -212,7 +187,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             </div>
             <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight tabular-nums mt-0.5 truncate">
               {formatCurrencyIDR(
-                summary.csList.reduce((acc, c) => acc + c.potonganSistem, 0) + summary.leaderPotongan
+                summary.csList.reduce((acc, c) => acc + c.potonganSistem, 0)
               )}
             </div>
             <div className="text-2xs text-slate-500 truncate mt-0.5">Aturan aplikasi tetap</div>

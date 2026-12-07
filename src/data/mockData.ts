@@ -9,7 +9,6 @@ import {
   calculateIndicatorScore,
   getCsOmzetRate,
   getConversionMultiplier,
-  getLeaderOmzetRate,
 } from '../utils/calculations';
 
 // ==========================================
@@ -413,19 +412,6 @@ const computedCsList = rawCsList.map((cs) => {
 const timActualOmzet = computedCsList.reduce((acc, cs) => acc + cs.omzetValid, 0);
 const timTargetOmzet = 250_000_000;
 const timCapaianPct = timActualOmzet / timTargetOmzet;
-const leaderTarifPct = getLeaderOmzetRate(timCapaianPct);
-const leaderKomisiOmzet = Math.round(timActualOmzet * leaderTarifPct);
-
-// Leader bonus
-const avgCsPoints = Math.round(
-  computedCsList.filter((c) => c.syaratLolos).reduce((a, b) => a + b.poin, 0) /
-    computedCsList.filter((c) => c.syaratLolos).length
-);
-const leaderBonusConversion = avgCsPoints * pengaliConversionTim;
-const leaderBonusGrowth = Math.round(timActualOmzet * 0.005);
-const leaderBruto = leaderKomisiOmzet + leaderBonusConversion + leaderBonusGrowth;
-const leaderPotongan = Math.round(leaderBruto * 0.05);
-const leaderBersih = leaderBruto - leaderPotongan;
 
 export const mockCrmSummary: CrmSummary = {
   period: 'November 2026',
@@ -436,16 +422,15 @@ export const mockCrmSummary: CrmSummary = {
   closingWonUnik,
   conversionRateTim,
   pengaliConversionTim,
-  leaderName: 'Leader',
-  leaderTarifPct,
-  leaderKomisiOmzet,
-  leaderBonusConversion,
-  leaderBonusGrowth,
-  leaderBruto,
-  leaderPotongan,
-  leaderBersih,
-  totalPayoutTim:
-    computedCsList.reduce((acc, c) => acc + c.bersih, 0) + leaderBersih,
+  leaderName: '',
+  leaderTarifPct: 0,
+  leaderKomisiOmzet: 0,
+  leaderBonusConversion: 0,
+  leaderBonusGrowth: 0,
+  leaderBruto: 0,
+  leaderPotongan: 0,
+  leaderBersih: 0,
+  totalPayoutTim: computedCsList.reduce((acc, c) => acc + c.bersih, 0),
   csList: computedCsList,
 };
 
