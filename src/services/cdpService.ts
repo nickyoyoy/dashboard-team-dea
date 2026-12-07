@@ -206,6 +206,16 @@ export interface CdpInteractionRow {
   OccurredAt: string;
 }
 
+export interface CdpHistoricalSummary {
+  orderCount: number;
+  qty: number;
+  totalBelanjaRp: number;
+  channels: string[];
+  years: string[];
+  firstOrderDate: string;
+  favoriteProduct: string;
+}
+
 export interface CdpCustomer360Profile {
   oneId: string;
   phone: string;
@@ -228,6 +238,7 @@ export interface CdpCustomer360Profile {
   orders: CdpOrderRow[];
   items: CdpOrderItemRow[];
   interactions: CdpInteractionRow[];
+  historicalSummary?: CdpHistoricalSummary | null;
 }
 
 export async function fetchCdpOverview(signal?: AbortSignal): Promise<CdpOverviewResponse> {

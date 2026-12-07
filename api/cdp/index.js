@@ -508,6 +508,37 @@ async function handleProfile(cfg, headers, rawPhone) {
     }
   }
 
+  const detailedOrdersCount = orders.length;
+  const detailedQty = orders.reduce((s, o) => s + (Number(o.TotalQty) || 0), 0);
+  const detailedSpendRp = orders.reduce((s, o) => s + (Number(o.TotalAmountRp) || 0), 0);
+  const histOrderCount = Math.max(0, totalOrder - detailedOrdersCount);
+  const histChannels = Array.from(channelSet).filter(
+    (c) => c.toLowerCase() !== 'wa commerce'
+  );
+  const histYears = String(master?.['Tahun Aktif'] || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((y) => y && y !== '2026');
+
+  const historicalSummary =
+    histOrderCount > 0
+      ? {
+          orderCount: histOrderCount,
+          qty: Math.max(0, totalQty - detailedQty),
+          totalBelanjaRp: Math.max(0, totalBelanjaRp - detailedSpendRp),
+          channels: histChannels.length > 0 ? histChannels : Array.from(channelSet),
+          years:
+            histYears.length > 0
+              ? histYears
+              : String(master?.['Tahun Aktif'] || '')
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+          firstOrderDate,
+          favoriteProduct: String(master?.['Produk Favorit'] || '').trim(),
+        }
+      : null;
+
   return {
     statusCode: 200,
     body: {
@@ -536,6 +567,7 @@ async function handleProfile(cfg, headers, rawPhone) {
         orders,
         items,
         interactions,
+        historicalSummary,
       },
     },
   };

@@ -384,14 +384,20 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                 <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                     <ShoppingBag className="w-4 h-4 text-[#127a60]" />
-                    <span>Riwayat Transaksi Detail ({profile.orders.length} Invoice CDP)</span>
+                    <span>
+                      Riwayat Transaksi ({profile.orders.length} Invoice Rinci
+                      {profile.historicalSummary
+                        ? ` + ${profile.historicalSummary.orderCount} Arsip Historis`
+                        : ''}
+                      )
+                    </span>
                   </div>
                   <span className="text-3xs text-slate-500 font-mono">
                     {profile.items.length} SKU tercatat
                   </span>
                 </div>
 
-                {profile.orders.length === 0 ? (
+                {profile.orders.length === 0 && !profile.historicalSummary ? (
                   <div className="p-5 text-center space-y-1.5">
                     <Package className="w-6 h-6 text-slate-300 mx-auto" />
                     <div className="text-xs font-semibold text-slate-700">
@@ -476,6 +482,55 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                         </div>
                       );
                     })}
+
+                    {/* Rekap Historis Marketplace (2022–2025) */}
+                    {profile.historicalSummary && (
+                      <div className="p-3.5 bg-amber-50/40 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 text-3xs font-bold">
+                              Arsip Historis ({profile.historicalSummary.years.join(', ') || '2022–2025'})
+                            </span>
+                            {profile.historicalSummary.channels.map((ch) => (
+                              <span
+                                key={ch}
+                                className="px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-3xs font-semibold"
+                              >
+                                {ch}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="font-mono text-xs font-bold text-slate-900">
+                            {formatCurrencyIDR(profile.historicalSummary.totalBelanjaRp)}
+                          </div>
+                        </div>
+
+                        <div className="pl-2.5 border-l-2 border-amber-300 space-y-1 text-2xs">
+                          <div className="font-semibold text-slate-800">
+                            {formatNumber(profile.historicalSummary.orderCount)}x pesanan historis ·{' '}
+                            <span className="font-mono">{formatNumber(profile.historicalSummary.qty)} pcs</span>
+                            {profile.historicalSummary.favoriteProduct && (
+                              <span className="text-slate-600 font-normal">
+                                {' '}
+                                · Produk dominan:{' '}
+                                <strong className="text-slate-900">
+                                  {profile.historicalSummary.favoriteProduct}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-3xs text-slate-500">
+                            {profile.historicalSummary.firstOrderDate &&
+                            profile.historicalSummary.firstOrderDate !== '-'
+                              ? `Order pertama tercatat: ${formatDateWIB(
+                                  profile.historicalSummary.firstOrderDate
+                                )} · `
+                              : ''}
+                            Rekap gabungan dari Master Database historis (belum memiliki nomor invoice satuan).
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
