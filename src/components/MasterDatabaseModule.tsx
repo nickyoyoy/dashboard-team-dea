@@ -839,6 +839,8 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             )}
           </button>
 
+          {/* Soft-deleted tab: Shopee & TikTok (Belum Ter-Track WA) — kode & API tetap aman jika ingin diaktifkan kembali */}
+          {false && (
           <button
             type="button"
             onClick={() => setActiveSubTab('marketplace')}
@@ -854,6 +856,7 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               Terpisah
             </span>
           </button>
+          )}
         </div>
       </div>
 
