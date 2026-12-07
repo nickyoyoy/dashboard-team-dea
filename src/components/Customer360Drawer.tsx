@@ -58,6 +58,9 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isTogglingBuyerType, setIsTogglingBuyerType] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [orderChannelTab, setOrderChannelTab] = useState<
+    'all' | 'wacommerce' | 'shopee' | 'tiktok'
+  >('all');
 
   const handleToggleBuyerType = async () => {
     if (!profile || isTogglingBuyerType) return;
@@ -76,6 +79,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
   };
 
   useEffect(() => {
+    setOrderChannelTab('all');
     if (!phone) {
       setProfile(null);
       return;
@@ -104,6 +108,33 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
       itemsByOrder.set(it.OrderId, arr);
     }
   }
+
+  const classifyOrderChannel = (ch: string): 'shopee' | 'tiktok' | 'wacommerce' => {
+    const low = String(ch || '').toLowerCase();
+    if (low.includes('shopee')) return 'shopee';
+    if (low.includes('tiktok')) return 'tiktok';
+    return 'wacommerce';
+  };
+
+  const ordersList = profile?.orders || [];
+  const waOrdersCount = ordersList.filter((o) => classifyOrderChannel(o.Channel) === 'wacommerce').length;
+  const shopeeOrdersCount = ordersList.filter((o) => classifyOrderChannel(o.Channel) === 'shopee').length;
+  const tiktokOrdersCount = ordersList.filter((o) => classifyOrderChannel(o.Channel) === 'tiktok').length;
+  const histChannelsLower = (profile?.historicalSummary?.channels || []).map((c) => c.toLowerCase());
+  const hasShopeeHist = histChannelsLower.some((c) => c.includes('shopee'));
+  const hasTiktokHist = histChannelsLower.some((c) => c.includes('tiktok'));
+
+  const filteredOrders =
+    orderChannelTab === 'all'
+      ? ordersList
+      : ordersList.filter((o) => classifyOrderChannel(o.Channel) === orderChannelTab);
+
+  const showHistoricalCard = Boolean(
+    profile?.historicalSummary &&
+      (orderChannelTab === 'all' ||
+        (orderChannelTab === 'shopee' && hasShopeeHist) ||
+        (orderChannelTab === 'tiktok' && hasTiktokHist))
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]">
@@ -379,40 +410,112 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                 </div>
               </div>
 
-              {/* Itemized Order Timeline */}
+              {/* Itemized Order Timeline — Separated by WA Commerce, Shopee & TikTok Shop */}
               <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                    <ShoppingBag className="w-4 h-4 text-[#127a60]" />
-                    <span>
-                      Riwayat Transaksi ({profile.orders.length} Invoice Rinci
-                      {profile.historicalSummary
-                        ? ` + ${profile.historicalSummary.orderCount} Arsip Historis`
-                        : ''}
-                      )
+                <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                      <ShoppingBag className="w-4 h-4 text-[#127a60]" />
+                      <span>
+                        Riwayat Transaksi ({ordersList.length} Invoice Rinci
+                        {profile.historicalSummary
+                          ? ` + ${profile.historicalSummary.orderCount} Arsip Historis`
+                          : ''}
+                        )
+                      </span>
+                    </div>
+                    <span className="text-3xs text-slate-500 font-mono">
+                      {profile.items.length} SKU tercatat
                     </span>
                   </div>
-                  <span className="text-3xs text-slate-500 font-mono">
-                    {profile.items.length} SKU tercatat
-                  </span>
+
+                  {/* Channel Tabs: Semua | WA Commerce | Shopee | TikTok Shop */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          label: 'Semua Channel',
+                          badge: ordersList.length > 0 ? String(ordersList.length) : profile.historicalSummary ? 'Arsip' : '0',
+                          activeCls: 'bg-slate-900 text-white border-slate-900',
+                        },
+                        {
+                          id: 'wacommerce',
+                          label: 'WA Commerce',
+                          badge: String(waOrdersCount),
+                          activeCls: 'bg-[#127a60] text-white border-[#127a60]',
+                        },
+                        {
+                          id: 'shopee',
+                          label: 'Shopee',
+                          badge: shopeeOrdersCount > 0 ? String(shopeeOrdersCount) : hasShopeeHist ? 'Arsip' : '0',
+                          activeCls: 'bg-orange-600 text-white border-orange-600',
+                        },
+                        {
+                          id: 'tiktok',
+                          label: 'TikTok Shop',
+                          badge: tiktokOrdersCount > 0 ? String(tiktokOrdersCount) : hasTiktokHist ? 'Arsip' : '0',
+                          activeCls: 'bg-slate-800 text-white border-slate-800',
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const active = orderChannelTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setOrderChannelTab(tab.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-3xs font-bold border transition ${
+                            active
+                              ? tab.activeCls
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded-full font-mono ${
+                              active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {tab.badge}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {profile.orders.length === 0 && !profile.historicalSummary ? (
+                {filteredOrders.length === 0 && !showHistoricalCard ? (
                   <div className="p-5 text-center space-y-1.5">
                     <Package className="w-6 h-6 text-slate-300 mx-auto" />
                     <div className="text-xs font-semibold text-slate-700">
-                      Customer Marketplace Historis (2022–2025)
+                      {orderChannelTab === 'all'
+                        ? 'Customer Marketplace Historis (2022–2025)'
+                        : `Belum ada transaksi ${
+                            orderChannelTab === 'wacommerce'
+                              ? 'WA Commerce'
+                              : orderChannelTab === 'shopee'
+                                ? 'Shopee'
+                                : 'TikTok Shop'
+                          } yang ter-link ke No. WA ini`}
                     </div>
                     <p className="text-2xs text-slate-500 max-w-md mx-auto">
-                      Golden Record &amp; RFM Score sudah aktif ({profile.totalOrder}x order ·{' '}
-                      {formatCurrencyIDR(profile.totalBelanjaRp)}). Invoice detail per item otomatis
-                      tercatat untuk seluruh transaksi WA Commerce 2026 &amp; order berikutnya.
+                      {orderChannelTab === 'all'
+                        ? `Golden Record & RFM Score sudah aktif (${profile.totalOrder}x order · ${formatCurrencyIDR(profile.totalBelanjaRp)}).`
+                        : 'Order marketplace yang belum ter-link ke No. WA dapat dilihat terpisah di tab "Shopee & TikTok (Belum Ter-Track)".'}
                     </p>
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {profile.orders.map((ord) => {
+                    {filteredOrders.map((ord) => {
                       const ordItems = itemsByOrder.get(ord.OrderId) || [];
+                      const chKind = classifyOrderChannel(ord.Channel);
+                      const chBadgeCls =
+                        chKind === 'shopee'
+                          ? 'bg-orange-50 text-orange-700 border-orange-200'
+                          : chKind === 'tiktok'
+                            ? 'bg-slate-900 text-white border-slate-800'
+                            : 'bg-emerald-50 text-[#127a60] border-emerald-200';
                       return (
                         <div key={ord.OrderId} className="p-3.5 space-y-2 hover:bg-slate-50/60">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -420,7 +523,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                               <span className="text-xs font-bold text-slate-900">
                                 {formatDateWIB(ord.OrderDate)}
                               </span>
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-semibold">
+                              <span className={`px-2 py-0.5 rounded border text-3xs font-semibold ${chBadgeCls}`}>
                                 {ord.Channel}
                               </span>
                               {ord.HandledBy && (
@@ -484,7 +587,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                     })}
 
                     {/* Rekap Historis Marketplace (2022–2025) */}
-                    {profile.historicalSummary && (
+                    {showHistoricalCard && profile.historicalSummary && (
                       <div className="p-3.5 bg-amber-50/40 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">

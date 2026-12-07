@@ -849,9 +849,9 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Riwayat Shopee &amp; TikTok</span>
+            <span>Shopee &amp; TikTok (Belum Ter-Track WA)</span>
             <span className="text-3xs font-semibold px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200/80">
-              Live
+              Terpisah
             </span>
           </button>
         </div>
