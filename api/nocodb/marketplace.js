@@ -11,6 +11,8 @@ const DEFAULT_NOCODB_URL =
 const DEFAULT_NOCODB_TOKEN = 'nc_pat_aI5rrbVnPOqSc4zfvcU3zbuguSHzMyDklYB0WM94';
 const DEFAULT_MARKETPLACE_TABLE_ID = 'ma8elfbmdrdk1nd';
 const DEFAULT_SYNC_STATE_TABLE_ID = 'migh1ncvnrrhsui';
+const DEFAULT_CDP_ORDERS_TABLE_ID = 'mfn2hwjrudczpik';
+const DEFAULT_CDP_IDENTITIES_TABLE_ID = 'mxxiommvb19w38a';
 const SYNC_STATE_KEY = 'wacommerce_paid_v1';
 
 function getNocoConfig() {
@@ -315,6 +317,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
         totalBelanjaRp: 0,
         prodCounts: new Map(),
         years: new Set(),
+        orders: [],
         orderPertama: dateStr,
         terakhirBelanja: dateStr,
       };
@@ -326,6 +329,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
     if (orderQty > rec.maxOrderQty) rec.maxOrderQty = orderQty;
     rec.totalBelanjaRp += totalRp;
     rec.years.add(yearStr);
+    rec.orders.push({ orderId, qty: orderQty, totalRp, dateStr });
     if (!rec.provinsi && prov) rec.provinsi = prov;
     if (dateStr < rec.orderPertama) rec.orderPertama = dateStr;
     if (dateStr > rec.terakhirBelanja) rec.terakhirBelanja = dateStr;
@@ -354,9 +358,74 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
     }
   }
 
-  // 6. Split into brand-new inserts vs incremental updates
+  // 6. Split into brand-new inserts vs idempotent recomputed updates
   const toInsert = [];
   const toPatch = [];
+  const baseTablesUrl = `${cfg.baseUrl}/api/v2/tables`;
+
+  async function recomputeCustomerFromLedger(phone, currentBatchOrders) {
+    const [idJson, ordJson] = await Promise.all([
+      fetchJson(
+        `${baseTablesUrl}/${DEFAULT_CDP_IDENTITIES_TABLE_ID}/records?limit=50&where=${encodeURIComponent(`(PrimaryPhone,eq,${phone})`)}`,
+        { headers: nocoHeaders }
+      ).catch(() => null),
+      fetchJson(
+        `${baseTablesUrl}/${DEFAULT_CDP_ORDERS_TABLE_ID}/records?limit=200&where=${encodeURIComponent(`(CustomerPhone,eq,${phone})`)}`,
+        { headers: nocoHeaders }
+      ).catch(() => null),
+    ]);
+
+    const seenOrderIds = new Set();
+    let trueOrders = 0;
+    let trueQty = 0;
+    let trueRp = 0;
+    let minDate = '';
+    let maxDate = '';
+    const years = new Set();
+    const addDate = (d) => {
+      if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (!minDate || d < minDate) minDate = d;
+      if (!maxDate || d > maxDate) maxDate = d;
+      years.add(d.slice(0, 4));
+    };
+
+    for (const idRow of idJson?.list || []) {
+      if (!String(idRow.IdentityType || '').startsWith('HIST_')) continue;
+      let val = {};
+      try { val = JSON.parse(idRow.IdentityValue || '{}'); } catch {}
+      trueOrders += Number(val.o) || 0;
+      trueQty += Number(val.q) || 0;
+      trueRp += Number(val.r) || 0;
+      for (const ord of val.orders || []) {
+        if (ord[0]) seenOrderIds.add(String(ord[0]));
+        if (ord[1]) addDate(String(ord[1]));
+      }
+      addDate(idRow.FirstSeenAt);
+      addDate(idRow.LastSeenAt);
+    }
+
+    for (const o of ordJson?.list || []) {
+      const oid = String(o.OrderId || '').trim();
+      if (!oid || seenOrderIds.has(oid)) continue;
+      seenOrderIds.add(oid);
+      trueOrders += 1;
+      trueQty += Number(o.TotalQty) || 1;
+      trueRp += Number(o.TotalAmountRp) || 0;
+      addDate(o.OrderDate);
+    }
+
+    for (const o of currentBatchOrders || []) {
+      const oid = String(o.orderId || '').trim();
+      if (!oid || seenOrderIds.has(oid)) continue;
+      seenOrderIds.add(oid);
+      trueOrders += 1;
+      trueQty += Number(o.qty) || 1;
+      trueRp += Number(o.totalRp) || 0;
+      addDate(o.dateStr);
+    }
+
+    return { trueOrders, trueQty, trueRp, minDate, maxDate, years };
+  }
 
   for (const rec of byPhone.values()) {
     let topProd = '';
@@ -394,6 +463,8 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
       );
       exSources.add('WA Commerce');
 
+      const ledger = await recomputeCustomerFromLedger(rec.kontak, rec.orders);
+
       const exYears = new Set(
         String(ex['Tahun Aktif'] || '')
           .split(',')
@@ -401,16 +472,26 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
           .filter(Boolean)
       );
       for (const y of rec.years) exYears.add(y);
+      for (const y of ledger.years) exYears.add(y);
 
       const exFirst = String(ex['Order Pertama'] || '').trim();
       const exLast = String(ex['Terakhir Belanja'] || '').trim();
       const mergedFirst =
-        exFirst && exFirst < rec.orderPertama ? exFirst : rec.orderPertama;
+        ledger.minDate || (exFirst && exFirst < rec.orderPertama ? exFirst : rec.orderPertama);
       const mergedLast =
-        exLast && exLast > rec.terakhirBelanja ? exLast : rec.terakhirBelanja;
+        ledger.maxDate || (exLast && exLast > rec.terakhirBelanja ? exLast : rec.terakhirBelanja);
 
-      const mergedOrders = (Number(ex['Total Order']) || 0) + rec.orderCount;
-      const mergedQty = (Number(ex['Total Qty']) || 0) + rec.totalQty;
+      // Recompute from ledger (CdpIdentities + CdpOrders + current batch) so Total Order/Rp can never double-count
+      const useLedger = ledger.trueOrders > 0;
+      const mergedOrders = useLedger
+        ? ledger.trueOrders
+        : (Number(ex['Total Order']) || 0) + rec.orderCount;
+      const mergedQty = useLedger
+        ? ledger.trueQty
+        : (Number(ex['Total Qty']) || 0) + rec.totalQty;
+      const mergedRp = useLedger
+        ? ledger.trueRp
+        : (Number(ex['Total Belanja Rp']) || 0) + rec.totalBelanjaRp;
 
       const patchPayload = {
         Id: ex.Id,
@@ -418,7 +499,7 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
         'Tahun Aktif': Array.from(exYears).sort().join(', '),
         'Total Order': mergedOrders,
         'Total Qty': mergedQty,
-        'Total Belanja Rp': (Number(ex['Total Belanja Rp']) || 0) + rec.totalBelanjaRp,
+        'Total Belanja Rp': mergedRp,
         'Order Pertama': mergedFirst,
         'Terakhir Belanja': mergedLast,
       };
