@@ -99,8 +99,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const [dailyMetric, setDailyMetric] = useState<'revenue' | 'chats' | 'leads' | 'aov'>('revenue');
   const [aftersalesFilter, setAftersalesFilter] = useState<'all' | 'akan_dikirim' | 'sedang_dikirim' | 'sudah_diterima'>('all');
 
-  // Leads & Chat Breakdown state (Dea's 6 Indicators + NocoDB 348K Cross-Check)
-  const [breakdownScope, setBreakdownScope] = useState<'all' | 'happiness'>('all');
+  // Leads & Chat Breakdown state (Khusus Happiness / Tri Non-Ads + NocoDB 348K Cross-Check)
   const [breakdownFilter, setBreakdownFilter] = useState<BreakdownFilterType>('all');
   const [breakdownSearch, setBreakdownSearch] = useState<string>('');
   const [dbPhoneProfiles, setDbPhoneProfiles] = useState<Record<string, CustomerDbPhoneProfile>>({});
@@ -169,10 +168,7 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
     return () => controller.abort();
   }, [activeView, liveDataset.periodOrderPhones]);
 
-  const activeBreakdown =
-    breakdownScope === 'all'
-      ? liveDataset.leadsBreakdownAll
-      : liveDataset.leadsBreakdownHappiness;
+  const activeBreakdown = liveDataset.leadsBreakdownHappiness;
 
   const filteredBreakdownItems = useMemo(() => {
     const q = breakdownSearch.trim().toLowerCase();
@@ -1039,31 +1035,10 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                   </p>
                 </div>
 
-                {/* Scope Switcher */}
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80 self-start lg:self-auto shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setBreakdownScope('all')}
-                    className={`px-3 py-1.5 rounded-lg text-2xs font-semibold transition ${
-                      breakdownScope === 'all'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Semua WA Commerce
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBreakdownScope('happiness')}
-                    className={`px-3 py-1.5 rounded-lg text-2xs font-semibold transition ${
-                      breakdownScope === 'happiness'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Khusus Happiness (Non-Ads)
-                  </button>
-                </div>
+                {/* Scope Indicator (Khusus Tri / Happiness Non-Ads) */}
+                <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-2xs font-semibold text-[#127a60] self-start lg:self-auto shrink-0">
+                  Khusus Happiness (Non-Ads)
+                </span>
               </div>
 
               {/* Mini Funnel Flow Strip */}
