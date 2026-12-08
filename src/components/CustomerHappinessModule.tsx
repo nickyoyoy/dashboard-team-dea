@@ -104,10 +104,12 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const [isCheckingDb, setIsCheckingDb] = useState<boolean>(false);
   const checkedPhonesRef = useRef<Set<string>>(new Set());
 
-  // Date Range Filter State (Default to October 2026 baseline or live November MTD)
+  // Date Range Filter State (Default to current WIB month MTD)
+  const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  const wibMonthStart = `${wibToday.slice(0, 7)}-01`;
   const [datePreset, setDatePreset] = useState<DatePreset>('mtd');
-  const [startDate, setStartDate] = useState<string>('2026-11-01');
-  const [endDate, setEndDate] = useState<string>('2026-11-30');
+  const [startDate, setStartDate] = useState<string>(wibMonthStart);
+  const [endDate, setEndDate] = useState<string>(wibToday);
 
   const handleApplyDateRange = (start?: string, end?: string, preset?: DatePreset) => {
     if (preset) setDatePreset(preset);

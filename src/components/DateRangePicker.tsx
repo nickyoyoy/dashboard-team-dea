@@ -226,15 +226,23 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         setViewMonth(m - 1);
       }
     } else if (preset === 'mtd') {
-      setTempStart('2026-11-01');
-      setTempEnd('2026-11-18');
-      setViewYear(2026);
-      setViewMonth(10);
+      const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      const [y, m] = wibToday.split('-').map(Number);
+      setTempStart(`${wibToday.slice(0, 7)}-01`);
+      setTempEnd(wibToday);
+      setViewYear(y);
+      setViewMonth(m - 1);
     } else if (preset === 'prev_month') {
-      setTempStart('2026-10-01');
-      setTempEnd('2026-10-31');
-      setViewYear(2026);
-      setViewMonth(9);
+      const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      const [y, m] = wibToday.split('-').map(Number);
+      const prevLast = new Date(Date.UTC(y, m - 1, 0));
+      const py = prevLast.getUTCFullYear();
+      const pm = prevLast.getUTCMonth() + 1;
+      const pmStr = String(pm).padStart(2, '0');
+      setTempStart(`${py}-${pmStr}-01`);
+      setTempEnd(prevLast.toISOString().slice(0, 10));
+      setViewYear(py);
+      setViewMonth(pm - 1);
     }
   };
 
@@ -249,11 +257,17 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
       let finalEnd: string | undefined;
 
       if (tempPreset === 'prev_month') {
-        finalStart = '2026-10-01';
-        finalEnd = '2026-10-31';
+        const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+        const [y, m] = wibToday.split('-').map(Number);
+        const prevLast = new Date(Date.UTC(y, m - 1, 0));
+        const py = prevLast.getUTCFullYear();
+        const pmStr = String(prevLast.getUTCMonth() + 1).padStart(2, '0');
+        finalStart = `${py}-${pmStr}-01`;
+        finalEnd = prevLast.toISOString().slice(0, 10);
       } else if (tempPreset === 'mtd') {
-        finalStart = '2026-11-01';
-        finalEnd = '2026-11-18';
+        const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+        finalStart = `${wibToday.slice(0, 7)}-01`;
+        finalEnd = wibToday;
       } else if (tempPreset === '7d' && availableDates.length > 0) {
         const slice = availableDates.slice(-7);
         finalStart = slice[0];
@@ -331,8 +345,13 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
     if (datePreset === 'all') return `Semua (${availableDates.length} Hari)`;
     if (datePreset === '30d') return '30 Hari Terakhir';
     if (datePreset === '7d') return '7 Hari Terakhir';
-    if (datePreset === 'mtd') return 'Bulan Ini (Nov 2026)';
-    if (datePreset === 'prev_month') return 'Bulan Lalu (Okt 2026)';
+    const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    const [cy, cm] = wibToday.split('-').map(Number);
+    const mtdShort = `${SHORT_MONTHS[cm - 1]} ${cy}`;
+    const prevDate = new Date(Date.UTC(cy, cm - 1, 0));
+    const prevShort = `${SHORT_MONTHS[prevDate.getUTCMonth()]} ${prevDate.getUTCFullYear()}`;
+    if (datePreset === 'mtd') return `Bulan Ini (${mtdShort})`;
+    if (datePreset === 'prev_month') return `Bulan Lalu (${prevShort})`;
     return activeDateRangeText;
   }, [datePreset, startDate, endDate, availableDates, activeDateRangeText]);
 
@@ -400,17 +419,24 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                 Preset Cepat
               </div>
 
-              {[
-                { id: 'prev_month' as DatePreset, label: 'Bulan Lalu (Okt 2026)' },
-                { id: 'mtd' as DatePreset, label: 'Bulan Ini (Nov 2026)' },
-                { id: '7d' as DatePreset, label: '7 Hari Terakhir' },
-                { id: '30d' as DatePreset, label: '30 Hari Terakhir' },
-                {
-                  id: 'all' as DatePreset,
-                  label: `Semua (${availableDates.length} Hari)`,
-                },
-                { id: 'custom' as DatePreset, label: 'Kustom Tanggal' },
-              ].map((preset) => {
+              {(() => {
+                const wibToday = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+                const [cy, cm] = wibToday.split('-').map(Number);
+                const mtdShort = `${SHORT_MONTHS[cm - 1]} ${cy}`;
+                const prevDate = new Date(Date.UTC(cy, cm - 1, 0));
+                const prevShort = `${SHORT_MONTHS[prevDate.getUTCMonth()]} ${prevDate.getUTCFullYear()}`;
+                return [
+                  { id: 'prev_month' as DatePreset, label: `Bulan Lalu (${prevShort})` },
+                  { id: 'mtd' as DatePreset, label: `Bulan Ini (${mtdShort})` },
+                  { id: '7d' as DatePreset, label: '7 Hari Terakhir' },
+                  { id: '30d' as DatePreset, label: '30 Hari Terakhir' },
+                  {
+                    id: 'all' as DatePreset,
+                    label: `Semua (${availableDates.length} Hari)`,
+                  },
+                  { id: 'custom' as DatePreset, label: 'Kustom Tanggal' },
+                ];
+              })().map((preset) => {
                 const isSelected = tempPreset === preset.id;
                 return (
                   <button
