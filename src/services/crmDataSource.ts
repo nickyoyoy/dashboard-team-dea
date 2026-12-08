@@ -2,6 +2,7 @@ import { CrmSummary, CsRecord } from '../types';
 import {
   getCsOmzetRate,
   getConversionMultiplier,
+  getLeaderOmzetRate,
 } from '../utils/calculations';
 import staticOrdersSnapshot from '../data/wacommerceOrdersSnapshot.json';
 
@@ -312,16 +313,19 @@ export function computeCrmSummary(
       };
     });
 
-  // Leader payout dihapus — total payout tim murni dari seluruh CS aktif
-  const leaderTarifPct = 0;
-  const leaderKomisiOmzet = 0;
-  const leaderBonusConversion = 0;
-  const leaderBonusGrowth = 0;
-  const leaderBruto = 0;
-  const leaderPotongan = 0;
-  const leaderBersih = 0;
+  // Leader CS (Dea) Calculation
+  const leaderTarifPct = getLeaderOmzetRate(timCapaianPct);
+  const leaderKomisiOmzet = Math.floor(timActualOmzet * leaderTarifPct);
+  const leaderBonusConversion = Math.floor(closingWonUnik * 1500);
+  const leaderBonusGrowth =
+    timCapaianPct >= 1.0 ? Math.floor(timActualOmzet * 0.002) : 0;
+  const leaderBruto =
+    leaderKomisiOmzet + leaderBonusConversion + leaderBonusGrowth;
+  const leaderPotongan = Math.floor(leaderBruto * 0.05);
+  const leaderBersih = leaderBruto - leaderPotongan;
 
-  const totalPayoutTim = csList.reduce((acc, c) => acc + c.bersih, 0);
+  const totalPayoutTim =
+    csList.reduce((acc, c) => acc + c.bersih, 0) + leaderBersih;
 
   return {
     period: periodLabel,
@@ -332,7 +336,7 @@ export function computeCrmSummary(
     closingWonUnik,
     conversionRateTim,
     pengaliConversionTim,
-    leaderName: '',
+    leaderName: 'Dea',
     leaderTarifPct,
     leaderKomisiOmzet,
     leaderBonusConversion,
