@@ -497,19 +497,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
 
           <button
             type="button"
-            onClick={() => setActiveView('aftersales')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
-              activeView === 'aftersales'
-                ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-medium'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 text-slate-500" />
-            <span>After-Sales &amp; Upsell WACommerce</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveView('rubric')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
               activeView === 'rubric'
@@ -523,8 +510,8 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
         </div>
       </div>
 
-      {/* 2. Top 5 Executive Stat Cards (R1 SalesPro Hierarchy: 1 Primary Solid Hero + 4 Crisp Surface Cards) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4" aria-label="Ringkasan performa utama Overview">
+      {/* 2. Top 4 Executive Stat Cards (R1 SalesPro Hierarchy: 1 Primary Solid Hero + 3 Crisp Surface Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Ringkasan performa utama Overview">
         {/* Stat 1: Revenue Attribution — Primary Solid Focal Card */}
         <div className="bg-[#127a60] text-white rounded-2xl p-4 shadow-sm flex flex-col justify-between relative overflow-hidden">
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -613,23 +600,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
             <span className="font-semibold text-[#127a60]">{formatPercent(grandTotals.chats > 0 ? grandTotals.paid / grandTotals.chats : 0, 1)}</span>
           </div>
         </div>
-
-        {/* Stat 5: After-Sales Upsell Revenue */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-2xs font-semibold text-slate-500 truncate">After-Sales Upsell</span>
-            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#127a60] flex items-center justify-center shrink-0">
-              <PackageCheck className="w-4 h-4" aria-hidden="true" />
-            </div>
-          </div>
-          <div className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-1">
-            {formatCurrencyIDR(aftersalesData.totalUpsellRevenue)}
-          </div>
-          <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-500">
-            <span>Closing WA:</span>
-            <span className="font-semibold text-[#127a60]">{aftersalesData.upsellClosingCount} Won ({formatPercent(aftersalesData.upsellConversionPct / 100, 1)})</span>
-          </div>
-        </div>
       </div>
 
       {/* 3. Insight Operasional Harian (Clean Executive Briefing, Anti AI-Slop, No Emojis, Quiet Chrome) */}
@@ -701,7 +671,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 const inbound = liveDataset.funnel.totalInboundLeads || grandTotals.chats || 1;
                 const created = liveDataset.funnel.totalOrdersCreated || grandTotals.chats;
                 const paid = liveDataset.funnel.totalPaidOrders || grandTotals.paid;
-                const upsell = aftersalesData.upsellClosingCount;
                 return (
                   <TrapezoidFunnelChart
                     stages={[
@@ -725,13 +694,6 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                         pct: Math.min(100, (paid / inbound) * 100),
                         sublabel: formatCurrencyIDR(grandTotals.revenue),
                         color: '#10b981',
-                      },
-                      {
-                        label: 'Repeat / After-Sales Won',
-                        value: upsell,
-                        pct: Math.min(100, (upsell / inbound) * 100),
-                        sublabel: formatCurrencyIDR(aftersalesData.totalUpsellRevenue),
-                        color: '#34d399',
                       },
                     ]}
                   />
