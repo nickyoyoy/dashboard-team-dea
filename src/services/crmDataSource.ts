@@ -50,12 +50,15 @@ export interface CrmFetchResult {
 /**
  * Fetch aggregated daily inbound chats/leads (WA Tri WAHA + WA Commerce deduplicated per phone/day)
  */
-export async function fetchWacommerceChatsSummary(): Promise<{
+export async function fetchWacommerceChatsSummary(forceLive = false): Promise<{
   byDate?: Record<string, DailyChatSummary>;
   wahaStatus?: WahaSyncStatus;
 }> {
   try {
-    const res = await fetch(`/api/wacommerce/chats-summary?_t=${Date.now()}`, {
+    const url = forceLive
+      ? `/api/wacommerce/chats-summary?_t=${Date.now()}`
+      : '/api/wacommerce/chats-summary';
+    const res = await fetch(url, {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return {};
@@ -101,11 +104,14 @@ export async function fetchWacommerceOrders(
       ? `/api/wacommerce/orders?_t=${Date.now()}`
       : '/api/wacommerce/orders';
 
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-      },
-    });
+    const [res, chatsSummary] = await Promise.all([
+      fetch(url, {
+        headers: {
+          Accept: 'application/json',
+        },
+      }),
+      fetchWacommerceChatsSummary(forceLive),
+    ]);
 
     if (res.ok) {
       const json = await res.json();
@@ -149,13 +155,12 @@ export async function fetchWacommerceOrders(
             o.shipment?.trackingNumber || o.shipping?.trackingNumber || '',
           orderStatus: String(o.status || ''),
         }));
-        const { byDate: chatsByDate, wahaStatus } = await fetchWacommerceChatsSummary();
         return {
           orders: cleaned,
           source: 'live',
           syncedAt,
-          chatsByDate,
-          wahaStatus,
+          chatsByDate: chatsSummary.byDate,
+          wahaStatus: chatsSummary.wahaStatus,
         };
       }
     }

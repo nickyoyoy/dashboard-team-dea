@@ -28,48 +28,54 @@ async function fetchWahaChatsSafe() {
   const chats = [];
   let status = 'OFFLINE';
 
-  try {
-    // Up to 600 recent personal chats from WA Tri (fast & safe within Vercel timeout)
-    for (let offset = 0; offset < 600; offset += 100) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-      let r;
-      try {
-        r = await fetch(
-          `${baseUrl}/api/default/chats/overview?limit=100&offset=${offset}`,
-          { headers, signal: controller.signal }
-        );
-      } finally {
-        clearTimeout(timer);
-      }
-      if (r.status === 422) {
-        status = 'FAILED';
-        break;
-      }
-      if (!r.ok) {
-        if (offset === 0) status = 'OFFLINE';
-        break;
-      }
-      status = 'WORKING';
+  const fetchPage = async (offset) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const r = await fetch(
+        `${baseUrl}/api/default/chats/overview?limit=100&offset=${offset}`,
+        { headers, signal: controller.signal }
+      );
+      if (r.status === 422) return { status: 'FAILED', arr: [] };
+      if (!r.ok) return { status: 'OFFLINE', arr: [] };
       const arr = await r.json();
-      if (!Array.isArray(arr) || arr.length === 0) break;
-      for (const c of arr) {
-        if (!c || !c.id) continue;
-        const idStr = String(c.id);
-        if (idStr.includes('status@broadcast') || idStr.endsWith('@g.us')) continue;
-        const phone = normalizePhone(idStr);
-        if (!phone) continue;
-        const rawTs =
-          c.lastMessage?.timestamp ||
-          c._chat?.conversationTimestamp ||
-          c.conversationTimestamp ||
-          c.timestamp ||
-          0;
-        const ms = rawTs > 1e12 ? rawTs : rawTs * 1000;
-        if (!ms) continue;
-        chats.push({ phone, ms });
+      return { status: 'WORKING', arr: Array.isArray(arr) ? arr : [] };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const pushChats = (arr) => {
+    for (const c of arr) {
+      if (!c || !c.id) continue;
+      const idStr = String(c.id);
+      if (idStr.includes('status@broadcast') || idStr.endsWith('@g.us')) continue;
+      const phone = normalizePhone(idStr);
+      if (!phone) continue;
+      const rawTs =
+        c.lastMessage?.timestamp ||
+        c._chat?.conversationTimestamp ||
+        c.conversationTimestamp ||
+        c.timestamp ||
+        0;
+      const ms = rawTs > 1e12 ? rawTs : rawTs * 1000;
+      if (!ms) continue;
+      chats.push({ phone, ms });
+    }
+  };
+
+  try {
+    // Check first page; if WORKING & full, fetch remaining pages concurrently
+    const first = await fetchPage(0);
+    status = first.status;
+    if (first.status === 'WORKING') {
+      pushChats(first.arr);
+      if (first.arr.length === 100) {
+        const rest = await Promise.all(
+          [100, 200, 300, 400, 500].map((off) => fetchPage(off).catch(() => ({ arr: [] })))
+        );
+        for (const p of rest) pushChats(p.arr);
       }
-      if (arr.length < 100) break;
     }
   } catch {
     if (status !== 'WORKING') status = 'OFFLINE';
