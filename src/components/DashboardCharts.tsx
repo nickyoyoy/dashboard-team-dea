@@ -22,10 +22,10 @@ export const TrapezoidFunnelChart: React.FC<{
   const totalH = count * rowH + (count - 1) * gap;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5">
+    <div className="flex flex-col sm:flex-row items-center gap-4 min-w-0">
       <svg
         viewBox={`0 0 ${svgWidth} ${totalH}`}
-        className="w-full max-w-[260px] shrink-0 overflow-visible"
+        className="w-full max-w-[200px] shrink-0 overflow-visible"
         role="img"
         aria-label="Diagram funnel konversi"
       >
@@ -71,7 +71,7 @@ export const TrapezoidFunnelChart: React.FC<{
         })}
       </svg>
 
-      <div className="flex-1 w-full space-y-2.5">
+      <div className="flex-1 min-w-0 w-full space-y-2">
         {stages.map((stage, idx) => {
           const isHovered = hovered === idx;
           return (
@@ -79,10 +79,10 @@ export const TrapezoidFunnelChart: React.FC<{
               key={stage.label}
               onMouseEnter={() => setHovered(idx)}
               onMouseLeave={() => setHovered(null)}
-              className={`flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer ${
+              className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
                 isHovered
                   ? 'bg-emerald-50/70 border-emerald-200'
-                  : 'bg-slate-50/60 border-transparent hover:border-slate-200'
+                  : 'bg-slate-50/70 border-slate-100 hover:border-slate-200'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -245,35 +245,42 @@ export const VerticalBarChart: React.FC<{
   bars: BarItem[];
   formatValue?: (v: number) => string;
   height?: number;
-}> = ({ bars, formatValue = (v) => v.toLocaleString('id-ID'), height = 172 }) => {
+}> = ({ bars, formatValue = (v) => v.toLocaleString('id-ID'), height = 152 }) => {
   const [hovered, setHovered] = useState<number | null>(null);
   const maxVal = Math.max(1, ...bars.map((b) => b.value));
 
   return (
     <div className="w-full">
       <div
-        className="flex items-end justify-around gap-3 pt-6 pb-2 px-2 border-b border-slate-100"
+        className="relative flex items-end justify-around gap-3 pt-6 pb-0 px-2 border-b border-slate-200/80"
         style={{ height }}
       >
+        {/* Subtle horizontal reference lines */}
+        <div className="pointer-events-none absolute inset-x-2 top-6 bottom-0 flex flex-col justify-between" aria-hidden="true">
+          <div className="border-t border-dashed border-slate-100 w-full" />
+          <div className="border-t border-dashed border-slate-100 w-full" />
+          <div className="w-full" />
+        </div>
+
         {bars.map((bar, idx) => {
-          const pct = Math.max(6, Math.round((bar.value / maxVal) * 100));
+          const pct = bar.value > 0 ? Math.max(8, Math.round((bar.value / maxVal) * 100)) : 4;
           const isHovered = hovered === idx;
           return (
             <div
               key={bar.label}
               onMouseEnter={() => setHovered(idx)}
               onMouseLeave={() => setHovered(null)}
-              className="flex-1 flex flex-col items-center justify-end h-full max-w-[84px] cursor-pointer group"
+              className="relative z-10 flex-1 flex flex-col items-center justify-end h-full max-w-[84px] cursor-pointer group"
             >
               <span
-                className={`text-3xs font-mono font-bold tabular-nums mb-1.5 transition-colors ${
-                  isHovered ? 'text-[#127a60]' : 'text-slate-700'
+                className={`text-2xs font-mono font-bold tabular-nums mb-1 transition-colors ${
+                  isHovered ? 'text-[#127a60]' : 'text-slate-800'
                 }`}
               >
                 {formatValue(bar.value)}
               </span>
               <div
-                className="w-full max-w-[44px] rounded-t-xl transition-all duration-200"
+                className="w-full max-w-[38px] rounded-t-lg transition-all duration-200 shadow-xs"
                 style={{
                   height: `${pct}%`,
                   backgroundColor: bar.color,
@@ -284,12 +291,12 @@ export const VerticalBarChart: React.FC<{
           );
         })}
       </div>
-      <div className="flex items-start justify-around gap-3 pt-2 px-2">
+      <div className="flex items-start justify-around gap-3 pt-2.5 px-2">
         {bars.map((bar) => (
-          <div key={bar.label} className="flex-1 text-center max-w-[84px]">
-            <div className="text-3xs font-semibold text-slate-700 truncate">{bar.label}</div>
+          <div key={bar.label} className="flex-1 text-center max-w-[84px] min-w-0">
+            <div className="text-2xs font-semibold text-slate-800 truncate">{bar.label}</div>
             {bar.sublabel && (
-              <div className="text-3xs text-slate-400 truncate">{bar.sublabel}</div>
+              <div className="text-3xs text-slate-400 truncate mt-0.5">{bar.sublabel}</div>
             )}
           </div>
         ))}

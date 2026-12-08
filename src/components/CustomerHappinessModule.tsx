@@ -646,104 +646,117 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
       {activeView === 'overview' && (
         <div className="space-y-4">
           {/* R1 SalesPro Row 1: Trapezoid Funnel + Stage Vertical Bar Chart */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col justify-between gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                    <Filter className="w-4 h-4 text-[#127a60]" aria-hidden="true" />
-                    Funnel Konversi Leads ke Paid
+                    <Filter className="w-4 h-4 text-[#127a60] shrink-0" aria-hidden="true" />
+                    <span className="truncate">Funnel Konversi Leads ke Paid</span>
                   </h2>
-                  <p className="text-2xs text-slate-500 mt-0.5">
-                    Perjalanan leads masuk (WA Tri + CS) hingga order paid dan repeat
+                  <p className="text-2xs text-slate-500 mt-0.5 truncate">
+                    Perjalanan leads masuk (WA Tri + CS) hingga order paid
                   </p>
                 </div>
-                <span className="text-3xs font-mono font-bold px-2 py-1 rounded-lg bg-emerald-50 text-[#127a60] border border-emerald-200/70">
+                <span className="shrink-0 whitespace-nowrap text-3xs font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-[#127a60] border border-emerald-200/70 tabular-nums">
                   CVR {formatPercent(liveDataset.funnel.chatToSalesPct / 100, 1)}
                 </span>
               </div>
 
-              {(() => {
-                const inbound = liveDataset.funnel.totalInboundLeads || grandTotals.chats || 1;
-                const created = liveDataset.funnel.totalOrdersCreated || grandTotals.chats;
-                const paid = liveDataset.funnel.totalPaidOrders || grandTotals.paid;
-                return (
-                  <TrapezoidFunnelChart
-                    stages={[
-                      {
-                        label: 'Leads Masuk (WA Tri + CS)',
-                        value: liveDataset.funnel.totalInboundLeads || grandTotals.chats,
-                        pct: 100,
-                        sublabel: liveDataset.funnel.isChatsLive ? 'WA Tri + WA Commerce' : 'Order masuk periode',
-                        color: '#0d5c48',
-                      },
-                      {
-                        label: 'Closing (Format Order)',
-                        value: created,
-                        pct: Math.min(100, (created / inbound) * 100),
-                        sublabel: `Order -> Paid: ${formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}`,
-                        color: '#127a60',
-                      },
-                      {
-                        label: 'Paid (Valid Order)',
-                        value: paid,
-                        pct: Math.min(100, (paid / inbound) * 100),
-                        sublabel: formatCurrencyIDR(grandTotals.revenue),
-                        color: '#10b981',
-                      },
-                    ]}
-                  />
-                );
-              })()}
+              <div className="my-auto">
+                {(() => {
+                  const inbound = liveDataset.funnel.totalInboundLeads || grandTotals.chats || 1;
+                  const created = liveDataset.funnel.totalOrdersCreated || grandTotals.chats;
+                  const paid = liveDataset.funnel.totalPaidOrders || grandTotals.paid;
+                  return (
+                    <TrapezoidFunnelChart
+                      stages={[
+                        {
+                          label: 'Leads Masuk (WA Tri + CS)',
+                          value: liveDataset.funnel.totalInboundLeads || grandTotals.chats,
+                          pct: 100,
+                          sublabel: liveDataset.funnel.isChatsLive ? 'WA Tri + WA Commerce' : 'Order masuk periode',
+                          color: '#0d5c48',
+                        },
+                        {
+                          label: 'Closing (Format Order)',
+                          value: created,
+                          pct: Math.min(100, (created / inbound) * 100),
+                          sublabel: `Order -> Paid: ${formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}`,
+                          color: '#127a60',
+                        },
+                        {
+                          label: 'Paid (Valid Order)',
+                          value: paid,
+                          pct: Math.min(100, (paid / inbound) * 100),
+                          sublabel: formatCurrencyIDR(grandTotals.revenue),
+                          color: '#10b981',
+                        },
+                      ]}
+                    />
+                  );
+                })()}
+              </div>
+
+              <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-500">
+                <span>
+                  Order → Paid: <strong className="text-[#127a60] font-mono">{formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}</strong>
+                </span>
+                <span>
+                  Total Omzet Paid: <strong className="text-slate-800 font-mono">{formatCurrencyIDR(grandTotals.revenue)}</strong>
+                </span>
+              </div>
             </section>
 
-            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 flex flex-col justify-between gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm font-bold text-slate-900 tracking-tight truncate">
                     Distribusi Status Order &amp; Loss Sales
                   </h2>
-                  <p className="text-2xs text-slate-500 mt-0.5">
+                  <p className="text-2xs text-slate-500 mt-0.5 truncate">
                     Perbandingan order masuk, paid, pending unpaid, dan potensi hilang
                   </p>
                 </div>
-                <span className="text-3xs font-mono font-bold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/70">
+                <span className="shrink-0 whitespace-nowrap text-3xs font-mono font-bold px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/70 tabular-nums">
                   Loss {formatPercent(liveDataset.funnel.lossRatePct / 100, 1)}
                 </span>
               </div>
 
-              <VerticalBarChart
-                bars={[
-                  {
-                    label: 'Order Masuk',
-                    value: liveDataset.funnel.totalOrdersCreated || grandTotals.chats,
-                    color: '#0d5c48',
-                    sublabel: 'Format terisi',
-                  },
-                  {
-                    label: 'Paid Won',
-                    value: liveDataset.funnel.totalPaidOrders || grandTotals.paid,
-                    color: '#127a60',
-                    sublabel: 'Valid bayar',
-                  },
-                  {
-                    label: 'Pending',
-                    value: liveDataset.funnel.totalUnpaidOpen,
-                    color: '#d97706',
-                    sublabel: 'Follow up',
-                  },
-                  {
-                    label: 'Cancelled',
-                    value: liveDataset.funnel.totalCancelled,
-                    color: '#e11d48',
-                    sublabel: 'Batal / Exp',
-                  },
-                ]}
-              />
+              <div className="my-auto">
+                <VerticalBarChart
+                  bars={[
+                    {
+                      label: 'Order Masuk',
+                      value: liveDataset.funnel.totalOrdersCreated || grandTotals.chats,
+                      color: '#0d5c48',
+                      sublabel: 'Format terisi',
+                    },
+                    {
+                      label: 'Paid Won',
+                      value: liveDataset.funnel.totalPaidOrders || grandTotals.paid,
+                      color: '#127a60',
+                      sublabel: 'Valid bayar',
+                    },
+                    {
+                      label: 'Pending',
+                      value: liveDataset.funnel.totalUnpaidOpen,
+                      color: '#d97706',
+                      sublabel: 'Follow up',
+                    },
+                    {
+                      label: 'Cancelled',
+                      value: liveDataset.funnel.totalCancelled,
+                      color: '#e11d48',
+                      sublabel: 'Batal / Exp',
+                    },
+                  ]}
+                />
+              </div>
 
-              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-500">
+              <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-500">
                 <span>
-                  Loss / Ghosting: <strong className="text-rose-700">{formatNumber(liveDataset.funnel.lossSalesCount)}</strong> kontak
+                  Loss / Ghosting: <strong className="text-rose-700 font-mono">{formatNumber(liveDataset.funnel.lossSalesCount)}</strong> kontak
                 </span>
                 <span>
                   Estimasi potensi hilang: <strong className="text-slate-800 font-mono">{formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}</strong>
