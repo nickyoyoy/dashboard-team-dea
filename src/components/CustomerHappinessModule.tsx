@@ -34,7 +34,6 @@ import {
   MessagesSquare,
   UserCheck,
   Package,
-  PackageCheck,
   Layers,
   BarChart3,
   ShoppingBag,
@@ -47,7 +46,6 @@ import {
   Flame,
   UserPlus,
   Repeat,
-  ClipboardCheck,
   Search,
   Database,
   PieChart,
@@ -1054,233 +1052,198 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
                 </span>
               </div>
 
-              {/* Mini Funnel Flow Strip */}
-              <div className="flex flex-wrap items-center gap-2 text-2xs bg-slate-50/90 border border-slate-200/70 rounded-xl px-3.5 py-2.5">
-                <span className="font-semibold text-slate-700">Alur Konversi:</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 font-semibold text-slate-800 tabular-nums">
-                  Total Chat: {formatNumber(b.totalChats)}
-                </span>
-                <span className="text-slate-400">→</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 font-semibold text-amber-800 tabular-nums">
-                  Hot Leads: {formatNumber(b.hotLeadsCount)} ({formatPercent(hotLeadsPct / 100, 1)})
-                </span>
-                <span className="text-slate-400">→</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 font-semibold text-sky-800 tabular-nums">
-                  Closing: {formatNumber(b.closingCount)} ({formatPercent(chatToClosingPct / 100, 1)})
-                </span>
-                <span className="text-slate-400">→</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 font-semibold text-emerald-800 tabular-nums">
-                  Paid: {formatNumber(b.paidCount)} ({formatPercent(b.closingToPaidPct / 100, 1)})
-                </span>
-                <span className="text-slate-400">→</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 font-semibold text-teal-900 tabular-nums">
-                  After Sales: {formatNumber(b.afterSalesCount)} ({formatPercent(b.paidToAfterSalesPct / 100, 1)})
-                </span>
-              </div>
-
-              {/* 6 Indicator Cards (2x3 grid on desktop) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {/* 1. New Buyer */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBreakdownFilter(breakdownFilter === 'new_buyer' ? 'all' : 'new_buyer')
-                  }
-                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
-                    breakdownFilter === 'new_buyer'
-                      ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
-                      : 'bg-sky-50/40 border-sky-200/80 hover:bg-sky-50/80'
-                  }`}
-                >
+              {/* Compact 2-Column Conversion Funnel (4 stages) + Buyer Composition (New vs Repeat) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                {/* Left: 4-Stage Interactive Conversion Funnel */}
+                <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-col justify-between gap-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
-                      <UserPlus className="w-4 h-4 text-sky-600" />
-                      1. New Buyer
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                      {formatPercent(newBuyerPct / 100, 1)} pembeli
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">
+                        Funnel Konversi 4 Tahap
+                      </h4>
+                      <p className="text-3xs text-slate-500">
+                        Klik tahap Closing, Paid, atau After Sales untuk memfilter daftar di bawah
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                      <Flame className="w-3 h-3 text-amber-600" />
+                      Hot Leads: {formatNumber(b.hotLeadsCount)} ({formatPercent(hotLeadsPct / 100, 1)})
                     </span>
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-                    {formatNumber(b.newBuyerCount)}{' '}
-                    <span className="text-xs font-medium text-slate-500">
-                      orang ({formatNumber(b.newBuyerOrders)} order)
-                    </span>
-                  </div>
-                  <div className="text-2xs font-semibold text-sky-800 mt-1 tabular-nums">
-                    Paid: {formatNumber(b.newBuyerPaidOrders)} order · {formatCurrencyIDR(b.newBuyerRevenue)}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-200/60">
-                    Pembeli baru — belum ada riwayat pembelian sebelumnya di database.
-                  </p>
-                </button>
 
-                {/* 2. Repeat Order */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBreakdownFilter(breakdownFilter === 'repeat_order' ? 'all' : 'repeat_order')
-                  }
-                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
-                    breakdownFilter === 'repeat_order'
-                      ? 'bg-violet-50 border-violet-400 ring-2 ring-violet-200'
-                      : 'bg-violet-50/40 border-violet-200/80 hover:bg-violet-50/80'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-900">
-                      <Repeat className="w-4 h-4 text-violet-600" />
-                      2. Repeat Order
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
-                      {formatPercent(repeatBuyerPct / 100, 1)} pembeli
-                    </span>
+                  <div className="space-y-2">
+                    {[
+                      {
+                        key: 'all' as const,
+                        label: '1. Total Chat Masuk',
+                        value: b.totalChats,
+                        pctLabel: '100%',
+                        barPct: 100,
+                        sub: `Lead Baru: ${formatNumber(b.leadBaruChats)}`,
+                        barClass: 'bg-slate-700',
+                        badgeClass: 'bg-slate-100 text-slate-700',
+                        clickable: false,
+                      },
+                      {
+                        key: 'closing_unpaid' as const,
+                        label: '2. Closing (Format Order)',
+                        value: b.closingCount,
+                        pctLabel: `${formatPercent(chatToClosingPct / 100, 1)} dr chat`,
+                        barPct: Math.max(18, Math.min(100, chatToClosingPct)),
+                        sub: `Pending: ${formatNumber(b.closingPendingCount)} · Cancel: ${formatNumber(b.closingCancelCount)}`,
+                        barClass: 'bg-cyan-600',
+                        badgeClass: 'bg-cyan-50 text-cyan-800 border border-cyan-200/80',
+                        clickable: true,
+                      },
+                      {
+                        key: 'paid' as const,
+                        label: '3. Paid (Valid Order)',
+                        value: b.paidCount,
+                        pctLabel: `${formatPercent(b.closingToPaidPct / 100, 1)} dr closing`,
+                        barPct: Math.max(14, Math.min(100, b.totalChats > 0 ? (b.paidCount / b.totalChats) * 100 : 0)),
+                        sub: `Omzet: ${formatCurrencyIDR(b.paidRevenue)}`,
+                        barClass: 'bg-[#127a60]',
+                        badgeClass: 'bg-emerald-50 text-emerald-800 border border-emerald-200/80',
+                        clickable: true,
+                      },
+                      {
+                        key: 'after_sales' as const,
+                        label: '4. After Sales (Sampai)',
+                        value: b.afterSalesCount,
+                        pctLabel: `${formatPercent(b.paidToAfterSalesPct / 100, 1)} dr paid`,
+                        barPct: Math.max(10, Math.min(100, b.totalChats > 0 ? (b.afterSalesCount / b.totalChats) * 100 : 0)),
+                        sub: `Nilai: ${formatCurrencyIDR(b.afterSalesRevenue)}${b.afterSalesChatCount > 0 ? ` · Tag: ${b.afterSalesChatCount}` : ''}`,
+                        barClass: 'bg-teal-600',
+                        badgeClass: 'bg-teal-50 text-teal-800 border border-teal-200/80',
+                        clickable: true,
+                      },
+                    ].map((st) => {
+                      const active = st.clickable && breakdownFilter === st.key;
+                      return (
+                        <button
+                          key={st.label}
+                          type="button"
+                          disabled={!st.clickable}
+                          onClick={() =>
+                            st.clickable &&
+                            setBreakdownFilter(breakdownFilter === st.key ? 'all' : st.key)
+                          }
+                          className={`w-full text-left rounded-xl p-2.5 border transition ${
+                            active
+                              ? 'bg-emerald-50/70 border-[#127a60] ring-1 ring-[#127a60]/30'
+                              : st.clickable
+                              ? 'bg-slate-50/60 border-slate-200/70 hover:bg-slate-50 hover:border-slate-300 cursor-pointer'
+                              : 'bg-slate-50/40 border-slate-200/60 cursor-default'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-slate-800 truncate">{st.label}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-bold text-slate-900 tabular-nums">
+                                {formatNumber(st.value)}
+                              </span>
+                              <span className={`text-3xs font-mono font-semibold px-1.5 py-0.5 rounded ${st.badgeClass}`}>
+                                {st.pctLabel}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="mt-1.5 h-2 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${st.barClass}`}
+                              style={{ width: `${st.barPct}%` }}
+                            />
+                          </div>
+                          <div className="mt-1 text-3xs text-slate-500 tabular-nums truncate">
+                            {st.sub}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-                    {formatNumber(b.repeatOrderCount)}{' '}
-                    <span className="text-xs font-medium text-slate-500">
-                      orang ({formatNumber(b.repeatOrderOrders)} order)
-                    </span>
-                  </div>
-                  <div className="text-2xs font-semibold text-violet-800 mt-1 tabular-nums flex flex-wrap items-center gap-1.5">
-                    <span>
-                      Paid: {formatNumber(b.repeatOrderPaidOrders)} · {formatCurrencyIDR(b.repeatOrderRevenue)}
-                    </span>
-                    {b.crossChannelRepeatCount > 0 && (
-                      <span className="text-3xs px-1.5 py-0.5 rounded bg-violet-200/70 text-violet-900 font-bold">
-                        {b.crossChannelRepeatCount} Ex-Marketplace
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-violet-200/60">
-                    Sudah pernah beli &amp; tercatat di database (Shopee/TikTok/WA sebelumnya).
-                  </p>
-                </button>
-
-                {/* 3. Hot Leads */}
-                <div className="text-left rounded-2xl p-4 border bg-amber-50/40 border-amber-200/80">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                      <Flame className="w-4 h-4 text-amber-600" />
-                      3. Hot Leads
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                      {formatPercent(hotLeadsPct / 100, 1)} dr chat
-                    </span>
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-                    {formatNumber(b.hotLeadsCount)}{' '}
-                    <span className="text-xs font-medium text-slate-500">chat hangat</span>
-                  </div>
-                  <div className="text-2xs font-semibold text-amber-800 mt-1 tabular-nums">
-                    Total Chat Masuk: {formatNumber(b.totalChats)} · Lead Baru: {formatNumber(b.leadBaruChats)}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-amber-200/60">
-                    Chat berstatus <code className="font-mono text-amber-900">HOT_LEAD</code> di WACommerce pada periode terpilih.
-                  </p>
                 </div>
 
-                {/* 4. Closing (Format Order) */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBreakdownFilter(
-                      breakdownFilter === 'closing_unpaid' ? 'all' : 'closing_unpaid'
-                    )
-                  }
-                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
-                    breakdownFilter === 'closing_unpaid'
-                      ? 'bg-cyan-50 border-cyan-400 ring-2 ring-cyan-200'
-                      : 'bg-cyan-50/40 border-cyan-200/80 hover:bg-cyan-50/80'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-900">
-                      <ClipboardCheck className="w-4 h-4 text-cyan-700" />
-                      4. Closing (Format Order)
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800">
-                      {formatPercent(chatToClosingPct / 100, 1)} dr chat
-                    </span>
+                {/* Right: Komposisi Pembeli (New Buyer vs Repeat Order) */}
+                <div className="lg:col-span-5 rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Komposisi Pembeli (Bukan Tahap Funnel)
+                    </h4>
+                    <p className="text-3xs text-slate-500">
+                      Klik segmen untuk filter daftar order New Buyer vs Repeat Order
+                    </p>
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-                    {formatNumber(b.closingCount)}{' '}
-                    <span className="text-xs font-medium text-slate-500">order terbuat</span>
-                  </div>
-                  <div className="text-2xs font-semibold text-cyan-900 mt-1 tabular-nums">
-                    Paid: {formatNumber(b.paidCount)} · Pending: {formatNumber(b.closingPendingCount)} · Cancel: {formatNumber(b.closingCancelCount)}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-cyan-200/60">
-                    Sudah isi format order (masih ada potensi tidak bayar). Klik untuk lihat yg belum bayar.
-                  </p>
-                </button>
 
-                {/* 5. Paid (Valid Order) */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBreakdownFilter(breakdownFilter === 'paid' ? 'all' : 'paid')
-                  }
-                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
-                    breakdownFilter === 'paid'
-                      ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-200'
-                      : 'bg-emerald-50/40 border-emerald-200/80 hover:bg-emerald-50/80'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-                      <CheckCircle2 className="w-4 h-4 text-[#127a60]" />
-                      5. Paid (Valid Order)
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      {formatPercent(b.closingToPaidPct / 100, 1)} dr closing
-                    </span>
-                  </div>
-                  <div className="text-2xl font-bold text-emerald-950 mt-1.5 tabular-nums">
-                    {formatNumber(b.paidCount)}{' '}
-                    <span className="text-xs font-medium text-emerald-700">valid order</span>
-                  </div>
-                  <div className="text-2xs font-bold text-[#127a60] mt-1 tabular-nums">
-                    Omzet Valid: {formatCurrencyIDR(b.paidRevenue)}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-emerald-200/60">
-                    Pesanan yang sudah dibayar lunas (status payment PAID).
-                  </p>
-                </button>
+                  <div className="space-y-2.5 flex-1 flex flex-col justify-center">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBreakdownFilter(breakdownFilter === 'new_buyer' ? 'all' : 'new_buyer')
+                      }
+                      className={`w-full text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                        breakdownFilter === 'new_buyer'
+                          ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
+                          : 'bg-sky-50/40 border-sky-200/80 hover:bg-sky-50/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                          <UserPlus className="w-4 h-4 text-sky-600" />
+                          New Buyer
+                        </span>
+                        <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                          {formatPercent(newBuyerPct / 100, 1)} pembeli
+                        </span>
+                      </div>
+                      <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                        {formatNumber(b.newBuyerCount)}{' '}
+                        <span className="text-xs font-medium text-slate-500">
+                          orang ({formatNumber(b.newBuyerOrders)} order)
+                        </span>
+                      </div>
+                      <div className="text-2xs font-semibold text-sky-800 mt-0.5 tabular-nums">
+                        Paid: {formatNumber(b.newBuyerPaidOrders)} order · {formatCurrencyIDR(b.newBuyerRevenue)}
+                      </div>
+                    </button>
 
-                {/* 6. After Sales (Produk Sampai) */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBreakdownFilter(breakdownFilter === 'after_sales' ? 'all' : 'after_sales')
-                  }
-                  className={`text-left rounded-2xl p-4 border transition cursor-pointer ${
-                    breakdownFilter === 'after_sales'
-                      ? 'bg-teal-50 border-teal-400 ring-2 ring-teal-200'
-                      : 'bg-teal-50/40 border-teal-200/80 hover:bg-teal-50/80'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-900">
-                      <PackageCheck className="w-4 h-4 text-teal-700" />
-                      6. After Sales (Sampai)
-                    </span>
-                    <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">
-                      {formatPercent(b.paidToAfterSalesPct / 100, 1)} dr paid
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBreakdownFilter(breakdownFilter === 'repeat_order' ? 'all' : 'repeat_order')
+                      }
+                      className={`w-full text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                        breakdownFilter === 'repeat_order'
+                          ? 'bg-violet-50 border-violet-400 ring-2 ring-violet-200'
+                          : 'bg-violet-50/40 border-violet-200/80 hover:bg-violet-50/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-violet-900">
+                          <Repeat className="w-4 h-4 text-violet-600" />
+                          Repeat Order
+                        </span>
+                        <span className="text-3xs font-mono font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
+                          {formatPercent(repeatBuyerPct / 100, 1)} pembeli
+                        </span>
+                      </div>
+                      <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
+                        {formatNumber(b.repeatOrderCount)}{' '}
+                        <span className="text-xs font-medium text-slate-500">
+                          orang ({formatNumber(b.repeatOrderOrders)} order)
+                        </span>
+                      </div>
+                      <div className="text-2xs font-semibold text-violet-800 mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
+                        <span>
+                          Paid: {formatNumber(b.repeatOrderPaidOrders)} · {formatCurrencyIDR(b.repeatOrderRevenue)}
+                        </span>
+                        {b.crossChannelRepeatCount > 0 && (
+                          <span className="text-3xs px-1.5 py-0.5 rounded bg-violet-200/70 text-violet-900 font-bold">
+                            {b.crossChannelRepeatCount} Ex-Marketplace
+                          </span>
+                        )}
+                      </div>
+                    </button>
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">
-                    {formatNumber(b.afterSalesCount)}{' '}
-                    <span className="text-xs font-medium text-slate-500">paket diterima</span>
-                  </div>
-                  <div className="text-2xs font-semibold text-teal-800 mt-1 tabular-nums">
-                    Nilai: {formatCurrencyIDR(b.afterSalesRevenue)}
-                    {b.afterSalesChatCount > 0 && ` · Tag chat AFTER_SALES: ${b.afterSalesChatCount}`}
-                  </div>
-                  <p className="text-3xs text-slate-500 mt-1.5 pt-1.5 border-t border-teal-200/60">
-                    Produk sudah sampai ke customer (order PAID ber-resi ≥ 5 hari kirim).
-                  </p>
-                </button>
+                </div>
               </div>
 
               {/* New Buyer vs Repeat Order Ratio Bar */}
