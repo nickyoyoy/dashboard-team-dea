@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   XCircle,
   Percent,
+  Crown,
   Calendar,
   ArrowUpRight,
 } from 'lucide-react';
@@ -29,13 +30,15 @@ interface CrmModuleProps {
 
 export const CrmModule: React.FC<CrmModuleProps> = ({
   summary,
-  selectedMonth = '2026-09',
+  selectedMonth = '2026-12',
   onMonthChange,
   availableMonths = [
-    { key: '2026-09', label: 'September 2026' },
-    { key: '2026-10', label: 'Oktober 2026' },
+    { key: '2026-12', label: 'Desember 2026' },
     { key: '2026-11', label: 'November 2026' },
+    { key: '2026-10', label: 'Oktober 2026' },
+    { key: '2026-09', label: 'September 2026' },
     { key: '2026-08', label: 'Agustus 2026' },
+    { key: '2026-07', label: 'Juli 2026' },
   ],
   dataSource = 'live',
 }) => {
@@ -47,6 +50,14 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
   const totalBonusGrowth = summary.csList.reduce((acc, c) => acc + c.bonusGrowth, 0);
   const totalBrutoCs = summary.csList.reduce((acc, c) => acc + c.bruto, 0);
   const totalBersihCs = summary.csList.reduce((acc, c) => acc + c.bersih, 0);
+  const avgPoinCs =
+    summary.csList.length > 0 ? Math.round(totalPoin / summary.csList.length) : 0;
+  const hasLeader = Boolean(summary.leaderName);
+  const totalKomisiOmzetAll = totalKomisiOmzet + (hasLeader ? summary.leaderKomisiOmzet : 0);
+  const totalBonusConvAll = totalBonusConv + (hasLeader ? summary.leaderBonusConversion : 0);
+  const totalBonusGrowthAll = totalBonusGrowth + (hasLeader ? summary.leaderBonusGrowth : 0);
+  const totalBrutoAll = totalBrutoCs + (hasLeader ? summary.leaderBruto : 0);
+  const totalBersihAll = totalBersihCs + (hasLeader ? summary.leaderBersih : 0);
 
   return (
     <div className="space-y-4">
@@ -107,8 +118,8 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         </div>
       </div>
 
-      {/* 3 Executive KPI Cards (Compact OpsFlow Tinted Squircle Style) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      {/* 4 Executive KPI Cards (Compact OpsFlow Tinted Squircle Style) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Card 1: Total Omzet Valid CRM (Blue Tint) */}
         <div className="bg-gradient-to-br from-blue-50/50 via-white to-white rounded-xl p-3.5 border border-blue-100/90 shadow-card flex items-center gap-3">
           <div
@@ -163,12 +174,36 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               {formatCurrencyIDR(summary.totalPayoutTim)}
             </div>
             <div className="text-2xs text-slate-500 truncate mt-0.5">
-              {summary.csList.length} CS aktif
+              {summary.csList.length} CS{summary.leaderName ? ` + Leader ${summary.leaderName}` : ' aktif'}
             </div>
           </div>
         </div>
 
-        {/* Card 3: Potongan Sistem 5% (Rose Tint) */}
+        {/* Card 3: Leader CS Payout (Amber Tint) */}
+        <div className="bg-gradient-to-br from-amber-50/50 via-white to-white rounded-xl p-3.5 border border-amber-100/90 shadow-card flex items-center gap-3">
+          <div
+            className="w-9 h-9 rounded-xl bg-amber-100/80 border border-amber-200/60 text-amber-600 flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <Crown className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-2xs font-medium text-slate-500 truncate">
+                Leader CS · {summary.leaderName || 'Dea'}
+              </span>
+              <span className="inline-flex items-center text-2xs font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/60 tabular-nums shrink-0">
+                Tarif {formatPercent(summary.leaderTarifPct, 1)}
+              </span>
+            </div>
+            <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight tabular-nums mt-0.5 truncate">
+              {formatCurrencyIDR(summary.leaderBersih)}
+            </div>
+            <div className="text-2xs text-slate-500 truncate mt-0.5">Net Payout Leader</div>
+          </div>
+        </div>
+
+        {/* Card 4: Potongan Sistem 5% (Rose Tint) */}
         <div className="bg-gradient-to-br from-rose-50/50 via-white to-white rounded-xl p-3.5 border border-rose-100/90 shadow-card flex items-center gap-3">
           <div
             className="w-9 h-9 rounded-xl bg-rose-100/80 border border-rose-200/60 text-rose-600 flex items-center justify-center shrink-0"
@@ -187,7 +222,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             </div>
             <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight tabular-nums mt-0.5 truncate">
               {formatCurrencyIDR(
-                summary.csList.reduce((acc, c) => acc + c.potonganSistem, 0)
+                summary.csList.reduce((acc, c) => acc + c.potonganSistem, 0) + summary.leaderPotongan
               )}
             </div>
             <div className="text-2xs text-slate-500 truncate mt-0.5">Aturan aplikasi tetap</div>
@@ -329,13 +364,86 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                   </tr>
                 );
               })}
+
+              {hasLeader && (
+                <tr className="bg-amber-50/35 hover:bg-amber-50/60 transition">
+                  <td className="py-3.5 px-5 whitespace-nowrap">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0"
+                        aria-hidden="true"
+                      >
+                        <Crown className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-bold text-slate-900 text-xs">{summary.leaderName}</p>
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/80">
+                            Leader CS
+                          </span>
+                        </div>
+                        <p className="text-2xs text-slate-500 tabular-nums">
+                          {summary.closingWonUnik} won · {formatNumber(summary.totalLeadsTim)} leads tim
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-2xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <Crown className="w-3 h-3" aria-hidden="true" />
+                      Target {formatPercent(summary.timCapaianPct, 0)}
+                    </span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                    <span>{formatNumber(avgPoinCs)}</span>
+                    <span className="block text-[10px] text-slate-400">rata-rata CS</span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                    <div className="inline-flex flex-col items-end">
+                      <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatCurrencyIDR(summary.timActualOmzet)}
+                      </span>
+                      <span className="text-[10px] text-slate-400">omzet tim</span>
+                    </div>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-xs border tabular-nums bg-amber-50 text-amber-800 border-amber-200">
+                      {formatPercent(summary.leaderTarifPct, 2)}
+                    </span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderKomisiOmzet)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBonusConversion)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-emerald-700 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBonusGrowth)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBruto)}
+                  </td>
+
+                  <td className="py-3.5 px-5 text-right font-bold text-[#127a60] text-sm tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBersih)}
+                  </td>
+                </tr>
+              )}
             </tbody>
 
             {/* Table Footer with Verified Sum Parity */}
             <tfoot className="bg-slate-50/90 font-semibold border-t border-slate-200/90 text-slate-900">
               <tr>
                 <td className="py-3.5 px-5 whitespace-nowrap" colSpan={2}>
-                  Total CS ({summary.csList.length} orang)
+                  Total Tim ({summary.csList.length} CS{hasLeader ? ` + Leader ${summary.leaderName}` : ''})
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-700 font-mono whitespace-nowrap">
                   {formatNumber(totalPoin)}
@@ -345,23 +453,163 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-400 whitespace-nowrap">-</td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalKomisiOmzet)}
+                  {formatCurrencyIDR(totalKomisiOmzetAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBonusConv)}
+                  {formatCurrencyIDR(totalBonusConvAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-emerald-700 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBonusGrowth)}
+                  {formatCurrencyIDR(totalBonusGrowthAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBrutoCs)}
+                  {formatCurrencyIDR(totalBrutoAll)}
                 </td>
                 <td className="py-3.5 px-5 text-right tabular-nums text-[#127a60] font-mono font-bold text-sm whitespace-nowrap">
-                  {formatCurrencyIDR(totalBersihCs)}
+                  {formatCurrencyIDR(totalBersihAll)}
                 </td>
               </tr>
             </tfoot>
           </table>
+        </div>
+      </div>
+
+      {/* Skema Komisi Leader (Dea) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <Crown className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-slate-900">
+                Skema komisi leader · {summary.leaderName || 'Dea'}
+              </h3>
+              <p className="text-xs text-slate-500">
+                Capaian target tim saat ini:{' '}
+                <span className="font-semibold text-slate-800 tabular-nums">
+                  {formatPercent(summary.timCapaianPct, 1)}
+                </span>{' '}
+                (Tarif aktif{' '}
+                <span className="font-semibold text-amber-700 tabular-nums">
+                  {formatPercent(summary.leaderTarifPct, 2)}
+                </span>
+                )
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50/70 border border-amber-200/70 text-xs font-semibold text-amber-900 tabular-nums">
+            <span>Net Leader ({summary.period}):</span>
+            <span className="font-bold text-sm text-[#127a60]">
+              {formatCurrencyIDR(summary.leaderBersih)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Tier Table */}
+          <div className="lg:col-span-5 overflow-hidden rounded-xl border border-slate-200/80">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200/80">
+                <tr>
+                  <th scope="col" className="py-2.5 px-3.5">Pencapaian target tim</th>
+                  <th scope="col" className="py-2.5 px-3.5 text-right">Tarif omzet tim</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {[
+                  { label: '< 65%', rate: '0%', active: summary.timCapaianPct < 0.65 },
+                  {
+                    label: '65–<75%',
+                    rate: '0,5%',
+                    active: summary.timCapaianPct >= 0.65 && summary.timCapaianPct < 0.75,
+                  },
+                  {
+                    label: '75–<85%',
+                    rate: '0,75%',
+                    active: summary.timCapaianPct >= 0.75 && summary.timCapaianPct < 0.85,
+                  },
+                  {
+                    label: '85–<95%',
+                    rate: '1%',
+                    active: summary.timCapaianPct >= 0.85 && summary.timCapaianPct < 0.95,
+                  },
+                  { label: '≥ 95%', rate: '1,5%', active: summary.timCapaianPct >= 0.95 },
+                ].map((tier) => (
+                  <tr
+                    key={tier.label}
+                    className={
+                      tier.active
+                        ? 'bg-amber-50/70 font-semibold text-amber-950'
+                        : 'bg-white'
+                    }
+                  >
+                    <td className="py-2.5 px-3.5 tabular-nums">{tier.label}</td>
+                    <td className="py-2.5 px-3.5 text-right tabular-nums">{tier.rate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Right: Formulas & Live Breakdown */}
+          <div className="lg:col-span-7 space-y-3.5">
+            <div className="rounded-xl bg-slate-50/80 border border-slate-200/70 p-3.5 text-xs text-slate-700 space-y-1.5">
+              <p>
+                <span className="font-semibold text-slate-900">Komisi omzet</span> = omzet tim × tarif pencapaian.
+              </p>
+              <p>
+                <span className="font-semibold text-slate-900">Bonus conversion</span> = rata-rata poin CS × pengali conversion tim.
+              </p>
+              <p>
+                <span className="font-semibold text-slate-900">Bonus growth</span> = 0,5% × omzet tim, jika growth tim ≥20% dan conversion tim ≥10%.
+              </p>
+              <p className="text-2xs text-slate-500 pt-0.5">
+                PPh 21 komisi = 5% × komisi bruto. Komisi bersih = bruto − PPh 21.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2.5">
+                <div className="text-2xs text-slate-500">Komisi Omzet</div>
+                <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                  {formatCurrencyIDR(summary.leaderKomisiOmzet)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2.5">
+                <div className="text-2xs text-slate-500">Bonus Conversion</div>
+                <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                  {formatCurrencyIDR(summary.leaderBonusConversion)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2.5">
+                <div className="text-2xs text-slate-500">Bonus Growth</div>
+                <div className="text-xs font-bold text-emerald-700 tabular-nums mt-0.5">
+                  {formatCurrencyIDR(summary.leaderBonusGrowth)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
+                <div className="text-2xs text-slate-500">Bruto Leader</div>
+                <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                  {formatCurrencyIDR(summary.leaderBruto)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-rose-200/70 bg-rose-50/40 px-3 py-2.5">
+                <div className="text-2xs text-rose-700">PPh 21 (5%)</div>
+                <div className="text-xs font-bold text-rose-700 tabular-nums mt-0.5">
+                  −{formatCurrencyIDR(summary.leaderPotongan)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2.5">
+                <div className="text-2xs text-emerald-800">Komisi Bersih</div>
+                <div className="text-xs font-bold text-[#127a60] tabular-nums mt-0.5">
+                  {formatCurrencyIDR(summary.leaderBersih)}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

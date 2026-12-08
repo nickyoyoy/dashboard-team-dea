@@ -9,6 +9,7 @@ import {
   computeCrmSummary,
   WacommerceOrderRecord,
   DailyChatSummary,
+  WahaSyncStatus,
 } from './services/crmDataSource';
 import { SidebarNav } from './components/SidebarNav';
 import { Header } from './components/Header';
@@ -19,7 +20,7 @@ import { CrmModule } from './components/CrmModule';
 import { CustomerHappinessModule } from './components/CustomerHappinessModule';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TeamDeaTab>('live-chats');
+  const [activeTab, setActiveTab] = useState<TeamDeaTab>('customer-happiness');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [liveChatIntent, setLiveChatIntent] = useState<LiveChatIntent | null>(null);
@@ -34,7 +35,35 @@ export const App: React.FC = () => {
   const [crmChatsByDate, setCrmChatsByDate] = useState<
     Record<string, DailyChatSummary> | undefined
   >(undefined);
-  const [crmMonth, setCrmMonth] = useState<string>('2026-09');
+  const [wahaStatus, setWahaStatus] = useState<WahaSyncStatus | undefined>(undefined);
+  const currentWibMonth = useMemo(() => {
+    const wib = new Date(Date.now() + 7 * 3600 * 1000);
+    return wib.toISOString().slice(0, 7);
+  }, []);
+
+  const availableCrmMonths = useMemo(() => {
+    const list: { key: string; label: string }[] = [];
+    const [endY, endM] = currentWibMonth.split('-').map((n) => parseInt(n, 10));
+    let y = endY || 2026;
+    let m = endM || 12;
+    while (y > 2026 || (y === 2026 && m >= 7)) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const label = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('id-ID', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+      list.push({ key, label });
+      m -= 1;
+      if (m < 1) {
+        m = 12;
+        y -= 1;
+      }
+    }
+    return list;
+  }, [currentWibMonth]);
+
+  const [crmMonth, setCrmMonth] = useState<string>(currentWibMonth);
   const [crmSource, setCrmSource] = useState<'live' | 'snapshot'>('snapshot');
   const [crmSyncedAt, setCrmSyncedAt] = useState<string>('');
   const [isCrmSyncing, setIsCrmSyncing] = useState<boolean>(false);
@@ -45,6 +74,7 @@ export const App: React.FC = () => {
       const res = await fetchWacommerceOrders(forceLive);
       setCrmOrders(res.orders);
       setCrmChatsByDate(res.chatsByDate);
+      setWahaStatus(res.wahaStatus);
       setCrmSource(res.source);
       setCrmSyncedAt(res.syncedAt);
     } catch (err) {
@@ -108,12 +138,7 @@ export const App: React.FC = () => {
               summary={crmSummary}
               selectedMonth={crmMonth}
               onMonthChange={setCrmMonth}
-              availableMonths={[
-                { key: '2026-09', label: 'September 2026' },
-                { key: '2026-10', label: 'Oktober 2026' },
-                { key: '2026-11', label: 'November 2026' },
-                { key: '2026-08', label: 'Agustus 2026' },
-              ]}
+              availableMonths={availableCrmMonths}
               dataSource={crmSource}
               syncedAt={crmSyncedAt}
               isSyncing={isCrmSyncing}
@@ -126,6 +151,8 @@ export const App: React.FC = () => {
               summary={mockCustomerHappinessSummary}
               orders={crmOrders}
               chatsByDate={crmChatsByDate}
+              wahaStatus={wahaStatus}
+              onOpenLiveChats={() => setActiveTab('live-chats')}
               dataSource={crmSource}
               syncedAt={crmSyncedAt}
               isSyncing={isCrmSyncing}

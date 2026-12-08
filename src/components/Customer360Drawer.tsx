@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   X,
   Fingerprint,
-  Sparkles,
   ShoppingBag,
   CalendarClock,
   MapPin,
@@ -79,6 +78,15 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
   };
 
   useEffect(() => {
+    if (!phone) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phone, onClose]);
+
+  useEffect(() => {
     setOrderChannelTab('all');
     if (!phone) {
       setProfile(null);
@@ -142,7 +150,19 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
       <aside className="relative z-10 w-full max-w-2xl bg-slate-50 h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden">
         {/* Top Header */}
         <div className="bg-white border-b border-slate-200 px-5 py-4 flex items-start justify-between gap-3 shrink-0">
-          <div className="min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              aria-hidden="true"
+              className="w-11 h-11 rounded-2xl bg-[#127a60] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs"
+            >
+              {(profile?.name || fallbackName || 'CS')
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || '')
+                .join('') || 'CS'}
+            </div>
+            <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-[#127a60] border border-emerald-200 text-3xs font-mono font-bold">
                 <Fingerprint className="w-3 h-3" />
@@ -182,6 +202,7 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                 </span>
               )}
               {profile?.activeYears && <span>Aktif: {profile.activeYears}</span>}
+            </div>
             </div>
           </div>
 
@@ -288,54 +309,54 @@ export const Customer360Drawer: React.FC<Customer360DrawerProps> = ({
                 </div>
               )}
 
-              {/* KPI Metrics Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                  <div className="text-3xs text-slate-500 font-medium">Lifetime Value (CLV)</div>
-                  <div className="text-sm font-bold text-slate-900 font-mono mt-1">
+              {/* KPI Metrics Strip (R4 ElevateX Bento Accent: 1 Solid Focal + 3 Soft Tinted Cards) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-[#127a60] text-white rounded-2xl p-3.5 shadow-xs">
+                  <div className="text-3xs text-emerald-50/90 font-semibold">Lifetime Value (CLV)</div>
+                  <div className="text-base font-bold text-white font-mono mt-1.5 tabular-nums">
                     {formatCurrencyIDR(profile.totalBelanjaRp)}
                   </div>
-                  <div className="text-3xs text-slate-400 mt-0.5">
+                  <div className="text-3xs text-emerald-50/85 mt-1">
                     AOV: {formatCurrencyIDR(profile.rfm.aov)}
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                  <div className="text-3xs text-slate-500 font-medium">Frekuensi &amp; Recency</div>
-                  <div className="text-sm font-bold text-slate-900 font-mono mt-1">
+                <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80">
+                  <div className="text-3xs text-slate-500 font-semibold">Frekuensi &amp; Recency</div>
+                  <div className="text-base font-bold text-slate-900 font-mono mt-1.5 tabular-nums">
                     {formatNumber(profile.totalOrder)}x Order
                   </div>
-                  <div className="text-3xs text-slate-400 mt-0.5">
+                  <div className="text-3xs text-slate-500 mt-1">
                     {profile.rfm.recencyDays} hari sejak order terakhir
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                  <div className="text-3xs text-slate-500 font-medium">Customer Health</div>
-                  <div className="text-sm font-bold text-[#127a60] font-mono mt-1">
+                <div className="bg-emerald-50/60 rounded-2xl p-3.5 border border-emerald-200/70">
+                  <div className="text-3xs text-emerald-900/80 font-semibold">Customer Health</div>
+                  <div className="text-base font-bold text-[#0D5C48] font-mono mt-1.5 tabular-nums">
                     {profile.rfm.healthScore} / 100
                   </div>
-                  <div className="text-3xs text-slate-400 mt-0.5">
+                  <div className="text-3xs text-emerald-800/80 mt-1 font-mono">
                     R:{profile.rfm.rScore} · F:{profile.rfm.fScore} · M:{profile.rfm.mScore}
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                  <div className="text-3xs text-slate-500 font-medium">Prediksi Isi Ulang</div>
-                  <div className="text-sm font-bold text-amber-700 font-mono mt-1">
+                <div className="bg-amber-50/60 rounded-2xl p-3.5 border border-amber-200/70">
+                  <div className="text-3xs text-amber-900/80 font-semibold">Prediksi Isi Ulang</div>
+                  <div className="text-base font-bold text-amber-900 font-mono mt-1.5 tabular-nums">
                     {profile.predictedRefillDate ? formatDateWIB(profile.predictedRefillDate) : '-'}
                   </div>
-                  <div className="text-3xs text-slate-400 mt-0.5 truncate">
+                  <div className="text-3xs text-amber-800/80 mt-1 truncate">
                     {profile.topScentFamily}
                   </div>
                 </div>
               </div>
 
               {/* Next-Best-Action Playbook */}
-              <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 text-2xs font-bold text-emerald-950">
-                    <Sparkles className="w-3.5 h-3.5 text-[#127a60]" />
+                    <Award className="w-3.5 h-3.5 text-[#127a60]" aria-hidden="true" />
                     <span>Next-Best-Action (Rekomendasi CDP)</span>
                   </div>
                   <p className="text-xs text-emerald-900 leading-relaxed">

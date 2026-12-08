@@ -2,6 +2,7 @@ import { CrmSummary, CsRecord } from '../types';
 import {
   getCsOmzetRate,
   getConversionMultiplier,
+  getLeaderOmzetRate,
 } from '../utils/calculations';
 import staticOrdersSnapshot from '../data/wacommerceOrdersSnapshot.json';
 
@@ -31,35 +32,47 @@ export interface DailyChatSummary {
   afterSales?: number;
   repeatTag?: number;
   failed?: number;
+  wahaLeads?: number;
+  wacLeads?: number;
+  overlapCount?: number;
 }
+
+export type WahaSyncStatus = 'WORKING' | 'FAILED' | 'OFFLINE';
 
 export interface CrmFetchResult {
   orders: WacommerceOrderRecord[];
   source: 'live' | 'snapshot';
   syncedAt: string;
   chatsByDate?: Record<string, DailyChatSummary>;
+  wahaStatus?: WahaSyncStatus;
 }
 
 /**
- * Fetch aggregated daily inbound chats/leads (including non-closing / ghosting)
- * from WACommerce API via server-side aggregator (/api/wacommerce/chats-summary).
+ * Fetch aggregated daily inbound chats/leads (WA Tri WAHA + WA Commerce deduplicated per phone/day)
  */
-export async function fetchWacommerceChatsSummary(): Promise<
-  Record<string, DailyChatSummary> | undefined
-> {
+export async function fetchWacommerceChatsSummary(forceLive = false): Promise<{
+  byDate?: Record<string, DailyChatSummary>;
+  wahaStatus?: WahaSyncStatus;
+}> {
   try {
-    const res = await fetch(`/api/wacommerce/chats-summary?_t=${Date.now()}`, {
+    const url = forceLive
+      ? `/api/wacommerce/chats-summary?_t=${Date.now()}`
+      : '/api/wacommerce/chats-summary';
+    const res = await fetch(url, {
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return undefined;
+    if (!res.ok) return {};
     const json = await res.json();
     if (json?.ok && json?.byDate && typeof json.byDate === 'object') {
-      return json.byDate as Record<string, DailyChatSummary>;
+      return {
+        byDate: json.byDate as Record<string, DailyChatSummary>,
+        wahaStatus: json.wahaStatus as WahaSyncStatus | undefined,
+      };
     }
   } catch {
     // Graceful fallback if chats endpoint unavailable
   }
-  return undefined;
+  return {};
 }
 
 const DEFAULT_TARGETS_BY_MONTH: Record<string, number> = {
@@ -68,6 +81,7 @@ const DEFAULT_TARGETS_BY_MONTH: Record<string, number> = {
   '2026-09': 300_000_000,
   '2026-10': 280_000_000,
   '2026-11': 150_000_000,
+  '2026-12': 150_000_000,
 };
 
 /**
@@ -90,11 +104,14 @@ export async function fetchWacommerceOrders(
       ? `/api/wacommerce/orders?_t=${Date.now()}`
       : '/api/wacommerce/orders';
 
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-      },
-    });
+    const [res, chatsSummary] = await Promise.all([
+      fetch(url, {
+        headers: {
+          Accept: 'application/json',
+        },
+      }),
+      fetchWacommerceChatsSummary(forceLive),
+    ]);
 
     if (res.ok) {
       const json = await res.json();
@@ -138,12 +155,12 @@ export async function fetchWacommerceOrders(
             o.shipment?.trackingNumber || o.shipping?.trackingNumber || '',
           orderStatus: String(o.status || ''),
         }));
-        const chatsByDate = await fetchWacommerceChatsSummary();
         return {
           orders: cleaned,
           source: 'live',
           syncedAt,
-          chatsByDate,
+          chatsByDate: chatsSummary.byDate,
+          wahaStatus: chatsSummary.wahaStatus,
         };
       }
     }
@@ -167,14 +184,15 @@ export function computeCrmSummary(
   monthKey: string,
   customTarget?: number
 ): CrmSummary {
-  const monthNames: Record<string, string> = {
-    '2026-07': 'Juli 2026',
-    '2026-08': 'Agustus 2026',
-    '2026-09': 'September 2026',
-    '2026-10': 'Oktober 2026',
-    '2026-11': 'November 2026',
-  };
-  const periodLabel = monthNames[monthKey] || monthKey;
+  const [yPart, mPart] = monthKey.split('-').map((n) => parseInt(n, 10));
+  const periodLabel =
+    yPart && mPart
+      ? new Date(Date.UTC(yPart, mPart - 1, 15)).toLocaleDateString('id-ID', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+      : monthKey;
 
   // Calculate previous month key for growth comparison
   const [yearStr, monthNumStr] = monthKey.split('-');
@@ -302,16 +320,32 @@ export function computeCrmSummary(
       };
     });
 
-  // Leader payout dihapus — total payout tim murni dari seluruh CS aktif
-  const leaderTarifPct = 0;
-  const leaderKomisiOmzet = 0;
-  const leaderBonusConversion = 0;
-  const leaderBonusGrowth = 0;
-  const leaderBruto = 0;
-  const leaderPotongan = 0;
-  const leaderBersih = 0;
+  // Leader CS (Dea) Calculation — sesuai Skema Komisi Leader:
+  // - Komisi omzet = omzet tim * tarif pencapaian (getLeaderOmzetRate)
+  // - Bonus conversion = rata-rata poin CS * pengali conversion tim
+  // - Bonus growth = 0,5% * omzet tim, jika growth tim >= 20% & conversion tim >= 10%
+  const avgCsPoin =
+    csList.length > 0
+      ? csList.reduce((acc, c) => acc + c.poin, 0) / csList.length
+      : 0;
+  const prevTimOmzet = Object.values(prevOmzetByCs).reduce((acc, v) => acc + v, 0);
+  const timGrowthPct =
+    prevTimOmzet > 0 ? (timActualOmzet - prevTimOmzet) / prevTimOmzet : 0;
 
-  const totalPayoutTim = csList.reduce((acc, c) => acc + c.bersih, 0);
+  const leaderTarifPct = getLeaderOmzetRate(timCapaianPct);
+  const leaderKomisiOmzet = Math.floor(timActualOmzet * leaderTarifPct);
+  const leaderBonusConversion = Math.floor(avgCsPoin * pengaliConversionTim);
+  const leaderBonusGrowth =
+    timGrowthPct >= 0.2 && conversionRateTim >= 0.1 && prevTimOmzet > 0
+      ? Math.floor(timActualOmzet * 0.005)
+      : 0;
+  const leaderBruto =
+    leaderKomisiOmzet + leaderBonusConversion + leaderBonusGrowth;
+  const leaderPotongan = Math.floor(leaderBruto * 0.05);
+  const leaderBersih = leaderBruto - leaderPotongan;
+
+  const totalPayoutTim =
+    csList.reduce((acc, c) => acc + c.bersih, 0) + leaderBersih;
 
   return {
     period: periodLabel,
@@ -322,7 +356,7 @@ export function computeCrmSummary(
     closingWonUnik,
     conversionRateTim,
     pengaliConversionTim,
-    leaderName: '',
+    leaderName: 'Dea',
     leaderTarifPct,
     leaderKomisiOmzet,
     leaderBonusConversion,
