@@ -64,6 +64,7 @@ import {
   triggerCdpSync,
 } from '../services/cdpService';
 import { Customer360Drawer } from './Customer360Drawer';
+import { VerticalBarChart, DonutShareChart } from './DashboardCharts';
 import { LiveChatIntent } from '../types';
 import { formatCurrencyIDR, formatNumber, formatDateWIB } from '../utils/formatters';
 
@@ -1597,6 +1598,73 @@ export const MasterDatabaseModule: React.FC<MasterDatabaseModuleProps> = ({
               <div className="text-3xs text-slate-500 mt-1">Simpul identitas lintas channel</div>
             </div>
           </div>
+
+          {/* Visual Charts Row: Spend Tier Bar Chart + Lifecycle Donut Chart */}
+          {cdpOverview?.spenderBreakdown && cdpOverview?.lifecycleBreakdown && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Grafik Jumlah Customer per Tier Belanja
+                  </h3>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Perbandingan populasi Top, High, Mid, dan Regular Spender (CLV)
+                  </p>
+                </div>
+                <VerticalBarChart
+                  bars={[
+                    {
+                      label: 'Top ≥5Jt',
+                      value: cdpOverview.spenderBreakdown.top.count,
+                      color: '#d97706',
+                    },
+                    {
+                      label: 'High 3-5Jt',
+                      value: cdpOverview.spenderBreakdown.high.count,
+                      color: '#0284c7',
+                    },
+                    {
+                      label: 'Mid 1-3Jt',
+                      value: cdpOverview.spenderBreakdown.mid.count,
+                      color: '#127a60',
+                    },
+                    {
+                      label: 'Regular',
+                      value: cdpOverview.spenderBreakdown.regular.count,
+                      color: '#64748b',
+                    },
+                  ]}
+                />
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Proporsi New Buyer vs Repeat Buyer
+                  </h3>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Rasio retensi pembelian berulang dari seluruh Golden Records
+                  </p>
+                </div>
+                <DonutShareChart
+                  centerValue={formatNumber(cdpOverview.counts.goldenRecords)}
+                  centerLabel="Total Customer"
+                  slices={[
+                    {
+                      label: 'Repeat Buyer (≥ 2x)',
+                      value: cdpOverview.lifecycleBreakdown.repeatBuyer.count,
+                      color: '#127a60',
+                    },
+                    {
+                      label: 'New Buyer (1x)',
+                      value: cdpOverview.lifecycleBreakdown.newBuyer.count,
+                      color: '#94a3b8',
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+          )}
 
           {/* 2-Column Strategic Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

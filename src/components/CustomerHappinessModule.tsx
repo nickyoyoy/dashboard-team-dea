@@ -22,6 +22,12 @@ import {
 } from '../utils/formatters';
 import { DateRangePicker } from './DateRangePicker';
 import {
+  TrapezoidFunnelChart,
+  VerticalBarChart,
+  DonutShareChart,
+  AreaTrendChart,
+} from './DashboardCharts';
+import {
   ListChecks,
   X,
   TrendingUp,
@@ -673,96 +679,170 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
       {/* VIEW 1: OVERVIEW, FUNNEL KONVERSI & SOURCE PERFORMANCE (DEFAULT) */}
       {activeView === 'overview' && (
         <div className="space-y-4">
-          {/* Funnel Konversi Chat/Leads -> Sales & Loss Sales Tracker (Poin 1 Meeting Team Dea) */}
-          <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+          {/* R1 SalesPro Row 1: Trapezoid Funnel + Stage Vertical Bar Chart */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                    <Filter className="w-4 h-4 text-[#127a60]" aria-hidden="true" />
+                    Funnel Konversi Leads ke Paid
+                  </h2>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Perjalanan leads masuk (WA Tri + CS) hingga order paid dan repeat
+                  </p>
+                </div>
+                <span className="text-3xs font-mono font-bold px-2 py-1 rounded-lg bg-emerald-50 text-[#127a60] border border-emerald-200/70">
+                  CVR {formatPercent(liveDataset.funnel.chatToSalesPct / 100, 1)}
+                </span>
+              </div>
+
+              {(() => {
+                const inbound = liveDataset.funnel.totalInboundLeads || grandTotals.chats || 1;
+                const created = liveDataset.funnel.totalOrdersCreated || grandTotals.chats;
+                const paid = liveDataset.funnel.totalPaidOrders || grandTotals.paid;
+                const upsell = aftersalesData.upsellClosingCount;
+                return (
+                  <TrapezoidFunnelChart
+                    stages={[
+                      {
+                        label: 'Leads Masuk (WA Tri + CS)',
+                        value: liveDataset.funnel.totalInboundLeads || grandTotals.chats,
+                        pct: 100,
+                        sublabel: liveDataset.funnel.isChatsLive ? 'WA Tri + WA Commerce' : 'Order masuk periode',
+                        color: '#0d5c48',
+                      },
+                      {
+                        label: 'Closing (Format Order)',
+                        value: created,
+                        pct: Math.min(100, (created / inbound) * 100),
+                        sublabel: `Order -> Paid: ${formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}`,
+                        color: '#127a60',
+                      },
+                      {
+                        label: 'Paid (Valid Order)',
+                        value: paid,
+                        pct: Math.min(100, (paid / inbound) * 100),
+                        sublabel: formatCurrencyIDR(grandTotals.revenue),
+                        color: '#10b981',
+                      },
+                      {
+                        label: 'Repeat / After-Sales Won',
+                        value: upsell,
+                        pct: Math.min(100, (upsell / inbound) * 100),
+                        sublabel: formatCurrencyIDR(aftersalesData.totalUpsellRevenue),
+                        color: '#34d399',
+                      },
+                    ]}
+                  />
+                );
+              })()}
+            </section>
+
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+                    Distribusi Status Order &amp; Loss Sales
+                  </h2>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Perbandingan order masuk, paid, pending unpaid, dan potensi hilang
+                  </p>
+                </div>
+                <span className="text-3xs font-mono font-bold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/70">
+                  Loss {formatPercent(liveDataset.funnel.lossRatePct / 100, 1)}
+                </span>
+              </div>
+
+              <VerticalBarChart
+                bars={[
+                  {
+                    label: 'Order Masuk',
+                    value: liveDataset.funnel.totalOrdersCreated || grandTotals.chats,
+                    color: '#0d5c48',
+                    sublabel: 'Format terisi',
+                  },
+                  {
+                    label: 'Paid Won',
+                    value: liveDataset.funnel.totalPaidOrders || grandTotals.paid,
+                    color: '#127a60',
+                    sublabel: 'Valid bayar',
+                  },
+                  {
+                    label: 'Pending',
+                    value: liveDataset.funnel.totalUnpaidOpen,
+                    color: '#d97706',
+                    sublabel: 'Follow up',
+                  },
+                  {
+                    label: 'Cancelled',
+                    value: liveDataset.funnel.totalCancelled,
+                    color: '#e11d48',
+                    sublabel: 'Batal / Exp',
+                  },
+                ]}
+              />
+
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-3xs text-slate-500">
+                <span>
+                  Loss / Ghosting: <strong className="text-rose-700">{formatNumber(liveDataset.funnel.lossSalesCount)}</strong> kontak
+                </span>
+                <span>
+                  Estimasi potensi hilang: <strong className="text-slate-800 font-mono">{formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}</strong>
+                </span>
+              </div>
+            </section>
+          </div>
+
+          {/* R1 SalesPro Row 2: Channel Revenue Donut + Daily Revenue Area Trend */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                  <Filter className="w-4 h-4 text-[#127a60]" />
-                  Funnel Konversi Leads → Sales &amp; Loss Sales Tracker
+                <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+                  Proporsi Omzet per Sumber Channel
                 </h2>
                 <p className="text-2xs text-slate-500 mt-0.5">
-                  Menghitung seluruh chat/leads masuk (termasuk tanya-tanya / ghosting) hingga closing Paid untuk memantau rasio konversi dan loss sales.
-                </p>
-              </div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-3xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
-                <Info className="w-3 h-3 text-slate-400" />
-                {liveDataset.funnel.isChatsLive
-                  ? 'Sumber Leads: API Chats Live WACommerce'
-                  : 'Sumber Leads: Total Order Masuk (Paid + Pending + Cancel)'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Stage 1: Total Leads / Chat Masuk */}
-              <div className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/80">
-                <div className="flex items-center justify-between text-2xs font-semibold text-slate-500">
-                  <span>1. Total Chat / Leads Masuk</span>
-                  <span className="text-3xs font-mono bg-slate-200/70 text-slate-700 px-1.5 py-0.5 rounded">100%</span>
-                </div>
-                <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
-                  {formatNumber(liveDataset.funnel.totalInboundLeads || grandTotals.chats)}
-                </div>
-                <p className="text-3xs text-slate-500 mt-1">
-                  Semua klik iklan, bot WA &amp; interaksi masuk
+                  Kontribusi tiap kanal akuisisi organik terhadap total omzet periode ini
                 </p>
               </div>
 
-              {/* Stage 2: Closing (Isi Format Order) */}
-              <div className="bg-sky-50/50 rounded-xl p-3.5 border border-sky-200/70">
-                <div className="flex items-center justify-between text-2xs font-semibold text-sky-800">
-                  <span>2. Closing (Format Order)</span>
-                  <span className="text-3xs font-mono bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
-                    {formatPercent(
-                      (liveDataset.funnel.totalInboundLeads || grandTotals.chats) > 0
-                        ? (liveDataset.funnel.totalOrdersCreated || grandTotals.chats) /
-                            (liveDataset.funnel.totalInboundLeads || grandTotals.chats)
-                        : 0,
-                      1
-                    )}
-                  </span>
+              <DonutShareChart
+                centerValue={formatCurrencyIDR(grandTotals.revenue)}
+                centerLabel="Total Omzet"
+                formatValue={(v) => formatCurrencyIDR(v)}
+                slices={sourcePerformance.map((sp, i) => ({
+                  label: sp.subChannel === 'StoryWA' ? 'Story WA' : sp.subChannel,
+                  value: sp.revenue,
+                  color: ['#127a60', '#0284c7', '#0f172a', '#d97706', '#64748b'][i % 5],
+                }))}
+              />
+            </section>
+
+            <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+                    Tren Omzet Harian Periode Terpilih
+                  </h2>
+                  <p className="text-2xs text-slate-500 mt-0.5">
+                    Arahkan kursor ke titik tanggal untuk melihat angka omzet harian
+                  </p>
                 </div>
-                <div className="text-xl font-bold text-sky-950 tabular-nums mt-1">
-                  {formatNumber(liveDataset.funnel.totalOrdersCreated || grandTotals.chats)}
-                </div>
-                <p className="text-3xs text-sky-700 mt-1">
-                  Sudah isi format order (masih ada potensi belum bayar)
-                </p>
+                <span className="text-3xs font-mono text-slate-500 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-lg">
+                  {filteredDailyTraffic.length} hari
+                </span>
               </div>
 
-              {/* Stage 3: Paid (Valid Order) */}
-              <div className="bg-emerald-50/60 rounded-xl p-3.5 border border-emerald-200/80">
-                <div className="flex items-center justify-between text-2xs font-semibold text-emerald-800">
-                  <span>3. Paid (Valid Order)</span>
-                  <span className="text-3xs font-mono bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">
-                    CVR {formatPercent(liveDataset.funnel.chatToSalesPct / 100, 1)}
-                  </span>
-                </div>
-                <div className="text-xl font-bold text-emerald-900 tabular-nums mt-1">
-                  {formatNumber(liveDataset.funnel.totalPaidOrders || grandTotals.paid)}
-                </div>
-                <p className="text-3xs text-emerald-700 mt-1">
-                  Closing → Paid: <strong>{formatPercent(liveDataset.funnel.orderToPaidPct / 100, 1)}</strong> · {formatCurrencyIDR(grandTotals.revenue)}
-                </p>
-              </div>
-
-              {/* Stage 4: Loss Sales / Ghosting */}
-              <div className="bg-rose-50/60 rounded-xl p-3.5 border border-rose-200/80">
-                <div className="flex items-center justify-between text-2xs font-semibold text-rose-800">
-                  <span>4. Loss Sales / Ghosting</span>
-                  <span className="text-3xs font-mono bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-bold">
-                    Loss {formatPercent(liveDataset.funnel.lossRatePct / 100, 1)}
-                  </span>
-                </div>
-                <div className="text-xl font-bold text-rose-900 tabular-nums mt-1">
-                  {formatNumber(liveDataset.funnel.lossSalesCount)}
-                </div>
-                <p className="text-3xs text-rose-700 mt-1">
-                  Pending: <strong>{liveDataset.funnel.totalUnpaidOpen}</strong> · Cancel: <strong>{liveDataset.funnel.totalCancelled}</strong> · Potensi hilang: {formatCurrencyIDR(liveDataset.funnel.lossSalesRevenueEstimate)}
-                </p>
-              </div>
-            </div>
-          </section>
+              <AreaTrendChart
+                points={filteredDailyTraffic.map((d) => ({
+                  label: d.date.slice(5),
+                  tooltipLabel: `Tanggal ${formatDateWIB(d.date)} (${d.paid} Paid)`,
+                  value: d.revenue,
+                }))}
+                formatValue={(v) => formatCurrencyIDR(v)}
+              />
+            </section>
+          </div>
 
           {/* Source Performance Section with Sub-channels & Percentages */}
           <section className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-card">
