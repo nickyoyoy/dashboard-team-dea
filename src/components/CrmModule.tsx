@@ -48,6 +48,14 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
   const totalBonusGrowth = summary.csList.reduce((acc, c) => acc + c.bonusGrowth, 0);
   const totalBrutoCs = summary.csList.reduce((acc, c) => acc + c.bruto, 0);
   const totalBersihCs = summary.csList.reduce((acc, c) => acc + c.bersih, 0);
+  const avgPoinCs =
+    summary.csList.length > 0 ? Math.round(totalPoin / summary.csList.length) : 0;
+  const hasLeader = Boolean(summary.leaderName);
+  const totalKomisiOmzetAll = totalKomisiOmzet + (hasLeader ? summary.leaderKomisiOmzet : 0);
+  const totalBonusConvAll = totalBonusConv + (hasLeader ? summary.leaderBonusConversion : 0);
+  const totalBonusGrowthAll = totalBonusGrowth + (hasLeader ? summary.leaderBonusGrowth : 0);
+  const totalBrutoAll = totalBrutoCs + (hasLeader ? summary.leaderBruto : 0);
+  const totalBersihAll = totalBersihCs + (hasLeader ? summary.leaderBersih : 0);
 
   return (
     <div className="space-y-4">
@@ -354,13 +362,86 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                   </tr>
                 );
               })}
+
+              {hasLeader && (
+                <tr className="bg-amber-50/35 hover:bg-amber-50/60 transition">
+                  <td className="py-3.5 px-5 whitespace-nowrap">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0"
+                        aria-hidden="true"
+                      >
+                        <Crown className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="font-bold text-slate-900 text-xs">{summary.leaderName}</p>
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200/80">
+                            Leader CS
+                          </span>
+                        </div>
+                        <p className="text-2xs text-slate-500 tabular-nums">
+                          {summary.closingWonUnik} won · {formatNumber(summary.totalLeadsTim)} leads tim
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-2xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <Crown className="w-3 h-3" aria-hidden="true" />
+                      Target {formatPercent(summary.timCapaianPct, 0)}
+                    </span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                    <span>{formatNumber(avgPoinCs)}</span>
+                    <span className="block text-[10px] text-slate-400">rata-rata CS</span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                    <div className="inline-flex flex-col items-end">
+                      <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatCurrencyIDR(summary.timActualOmzet)}
+                      </span>
+                      <span className="text-[10px] text-slate-400">omzet tim</span>
+                    </div>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-xs border tabular-nums bg-amber-50 text-amber-800 border-amber-200">
+                      {formatPercent(summary.leaderTarifPct, 2)}
+                    </span>
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderKomisiOmzet)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBonusConversion)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-medium text-emerald-700 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBonusGrowth)}
+                  </td>
+
+                  <td className="py-3.5 px-3 text-right font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBruto)}
+                  </td>
+
+                  <td className="py-3.5 px-5 text-right font-bold text-[#127a60] text-sm tabular-nums whitespace-nowrap">
+                    {formatCurrencyIDR(summary.leaderBersih)}
+                  </td>
+                </tr>
+              )}
             </tbody>
 
             {/* Table Footer with Verified Sum Parity */}
             <tfoot className="bg-slate-50/90 font-semibold border-t border-slate-200/90 text-slate-900">
               <tr>
                 <td className="py-3.5 px-5 whitespace-nowrap" colSpan={2}>
-                  Total CS ({summary.csList.length} orang)
+                  Total Tim ({summary.csList.length} CS{hasLeader ? ` + Leader ${summary.leaderName}` : ''})
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-700 font-mono whitespace-nowrap">
                   {formatNumber(totalPoin)}
@@ -370,19 +451,19 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-400 whitespace-nowrap">-</td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalKomisiOmzet)}
+                  {formatCurrencyIDR(totalKomisiOmzetAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBonusConv)}
+                  {formatCurrencyIDR(totalBonusConvAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-emerald-700 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBonusGrowth)}
+                  {formatCurrencyIDR(totalBonusGrowthAll)}
                 </td>
                 <td className="py-3.5 px-3 text-right tabular-nums text-slate-900 font-mono whitespace-nowrap">
-                  {formatCurrencyIDR(totalBrutoCs)}
+                  {formatCurrencyIDR(totalBrutoAll)}
                 </td>
                 <td className="py-3.5 px-5 text-right tabular-nums text-[#127a60] font-mono font-bold text-sm whitespace-nowrap">
-                  {formatCurrencyIDR(totalBersihCs)}
+                  {formatCurrencyIDR(totalBersihAll)}
                 </td>
               </tr>
             </tfoot>
