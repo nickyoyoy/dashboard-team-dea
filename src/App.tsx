@@ -36,7 +36,34 @@ export const App: React.FC = () => {
     Record<string, DailyChatSummary> | undefined
   >(undefined);
   const [wahaStatus, setWahaStatus] = useState<WahaSyncStatus | undefined>(undefined);
-  const [crmMonth, setCrmMonth] = useState<string>('2026-09');
+  const currentWibMonth = useMemo(() => {
+    const wib = new Date(Date.now() + 7 * 3600 * 1000);
+    return wib.toISOString().slice(0, 7);
+  }, []);
+
+  const availableCrmMonths = useMemo(() => {
+    const list: { key: string; label: string }[] = [];
+    const [endY, endM] = currentWibMonth.split('-').map((n) => parseInt(n, 10));
+    let y = endY || 2026;
+    let m = endM || 12;
+    while (y > 2026 || (y === 2026 && m >= 7)) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const label = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('id-ID', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+      list.push({ key, label });
+      m -= 1;
+      if (m < 1) {
+        m = 12;
+        y -= 1;
+      }
+    }
+    return list;
+  }, [currentWibMonth]);
+
+  const [crmMonth, setCrmMonth] = useState<string>(currentWibMonth);
   const [crmSource, setCrmSource] = useState<'live' | 'snapshot'>('snapshot');
   const [crmSyncedAt, setCrmSyncedAt] = useState<string>('');
   const [isCrmSyncing, setIsCrmSyncing] = useState<boolean>(false);
@@ -111,12 +138,7 @@ export const App: React.FC = () => {
               summary={crmSummary}
               selectedMonth={crmMonth}
               onMonthChange={setCrmMonth}
-              availableMonths={[
-                { key: '2026-09', label: 'September 2026' },
-                { key: '2026-10', label: 'Oktober 2026' },
-                { key: '2026-11', label: 'November 2026' },
-                { key: '2026-08', label: 'Agustus 2026' },
-              ]}
+              availableMonths={availableCrmMonths}
               dataSource={crmSource}
               syncedAt={crmSyncedAt}
               isSyncing={isCrmSyncing}

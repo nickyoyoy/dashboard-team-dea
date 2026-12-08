@@ -78,6 +78,7 @@ const DEFAULT_TARGETS_BY_MONTH: Record<string, number> = {
   '2026-09': 300_000_000,
   '2026-10': 280_000_000,
   '2026-11': 150_000_000,
+  '2026-12': 150_000_000,
 };
 
 /**
@@ -178,14 +179,15 @@ export function computeCrmSummary(
   monthKey: string,
   customTarget?: number
 ): CrmSummary {
-  const monthNames: Record<string, string> = {
-    '2026-07': 'Juli 2026',
-    '2026-08': 'Agustus 2026',
-    '2026-09': 'September 2026',
-    '2026-10': 'Oktober 2026',
-    '2026-11': 'November 2026',
-  };
-  const periodLabel = monthNames[monthKey] || monthKey;
+  const [yPart, mPart] = monthKey.split('-').map((n) => parseInt(n, 10));
+  const periodLabel =
+    yPart && mPart
+      ? new Date(Date.UTC(yPart, mPart - 1, 15)).toLocaleDateString('id-ID', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+      : monthKey;
 
   // Calculate previous month key for growth comparison
   const [yearStr, monthNumStr] = monthKey.split('-');

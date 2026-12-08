@@ -30,13 +30,15 @@ interface CrmModuleProps {
 
 export const CrmModule: React.FC<CrmModuleProps> = ({
   summary,
-  selectedMonth = '2026-09',
+  selectedMonth = '2026-12',
   onMonthChange,
   availableMonths = [
-    { key: '2026-09', label: 'September 2026' },
-    { key: '2026-10', label: 'Oktober 2026' },
+    { key: '2026-12', label: 'Desember 2026' },
     { key: '2026-11', label: 'November 2026' },
+    { key: '2026-10', label: 'Oktober 2026' },
+    { key: '2026-09', label: 'September 2026' },
     { key: '2026-08', label: 'Agustus 2026' },
+    { key: '2026-07', label: 'Juli 2026' },
   ],
   dataSource = 'live',
 }) => {
