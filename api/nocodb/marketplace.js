@@ -188,6 +188,16 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
     }
   }
 
+  // 1b. Immediately stamp LastSyncAt lock so overlapping/failing cron runs never double-add
+  const nowIso = new Date().toISOString();
+  if (stateRow) {
+    await fetchJson(stateUrl, {
+      method: 'PATCH',
+      headers: nocoHeaders,
+      body: JSON.stringify({ Id: stateRow.Id, LastSyncAt: nowIso }),
+    });
+  }
+
   const syncedIds = new Set(
     String(stateRow?.SyncedOrderIds || '')
       .split(/\r?\n/)
@@ -204,15 +214,34 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
   });
   const apiOrders = Array.isArray(waRes?.data) ? waRes.data : [];
 
-  // 3. Strictly filter PAID orders not yet present in syncedIds
-  const newPaidOrders = apiOrders.filter((o) => {
-    if (!o || !o.id) return false;
-    const payStatus = String(o.payment?.status || '').toUpperCase();
-    if (payStatus !== 'PAID') return false;
-    return !syncedIds.has(String(o.id).trim());
-  });
+  // 2b. Cross-check against CdpOrders table (mfn2hwjrudczpik) to guarantee idempotency even if ledger is truncated
+  const paidCandidates = apiOrders.filter(
+    (o) => o && o.id && String(o.payment?.status || '').toUpperCase() === 'PAID'
+  );
+  const cdpOrdersUrl = `${cfg.baseUrl}/api/v2/tables/mfn2hwjrudczpik/records`;
+  for (let i = 0; i < paidCandidates.length; i += 40) {
+    const ids = paidCandidates
+      .slice(i, i + 40)
+      .map((o) => sanitizeWhereVal(o.id))
+      .filter(Boolean);
+    if (ids.length === 0) continue;
+    try {
+      const chk = await fetchJson(
+        `${cdpOrdersUrl}?limit=100&fields=OrderId&where=${encodeURIComponent(`(OrderId,in,${ids.join(',')})`)}`,
+        { headers: nocoHeaders }
+      );
+      for (const row of chk?.list || []) {
+        if (row?.OrderId) syncedIds.add(String(row.OrderId).trim());
+      }
+    } catch {
+      // Non-fatal fallback to ledger Set
+    }
+  }
 
-  const nowIso = new Date().toISOString();
+  // 3. Strictly filter PAID orders not yet present in syncedIds
+  const newPaidOrders = paidCandidates.filter(
+    (o) => !syncedIds.has(String(o.id).trim())
+  );
 
   if (newPaidOrders.length === 0) {
     if (stateRow) {
@@ -430,12 +459,14 @@ export async function syncWacommercePaidToNocoDB({ minIntervalMinutes = 0, sourc
     syncedAt: nowIso,
   };
 
+  // Keep only the latest 1,500 IDs in SyncedOrderIds so payload never exceeds NocoDB row limit
+  const recentIds = Array.from(syncedIds).slice(-1500);
   const statePayload = {
     StateKey: SYNC_STATE_KEY,
     LastSyncAt: nowIso,
     SyncedOrderCount: syncedIds.size,
     LastSummaryJson: JSON.stringify(summaryObj),
-    SyncedOrderIds: Array.from(syncedIds).join('\n'),
+    SyncedOrderIds: recentIds.join('\n'),
   };
 
   if (stateRow) {
