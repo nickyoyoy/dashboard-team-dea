@@ -313,12 +313,25 @@ export function computeCrmSummary(
       };
     });
 
-  // Leader CS (Dea) Calculation
+  // Leader CS (Dea) Calculation — sesuai Skema Komisi Leader:
+  // - Komisi omzet = omzet tim * tarif pencapaian (getLeaderOmzetRate)
+  // - Bonus conversion = rata-rata poin CS * pengali conversion tim
+  // - Bonus growth = 0,5% * omzet tim, jika growth tim >= 20% & conversion tim >= 10%
+  const avgCsPoin =
+    csList.length > 0
+      ? csList.reduce((acc, c) => acc + c.poin, 0) / csList.length
+      : 0;
+  const prevTimOmzet = Object.values(prevOmzetByCs).reduce((acc, v) => acc + v, 0);
+  const timGrowthPct =
+    prevTimOmzet > 0 ? (timActualOmzet - prevTimOmzet) / prevTimOmzet : 0;
+
   const leaderTarifPct = getLeaderOmzetRate(timCapaianPct);
   const leaderKomisiOmzet = Math.floor(timActualOmzet * leaderTarifPct);
-  const leaderBonusConversion = Math.floor(closingWonUnik * 1500);
+  const leaderBonusConversion = Math.floor(avgCsPoin * pengaliConversionTim);
   const leaderBonusGrowth =
-    timCapaianPct >= 1.0 ? Math.floor(timActualOmzet * 0.002) : 0;
+    timGrowthPct >= 0.2 && conversionRateTim >= 0.1 && prevTimOmzet > 0
+      ? Math.floor(timActualOmzet * 0.005)
+      : 0;
   const leaderBruto =
     leaderKomisiOmzet + leaderBonusConversion + leaderBonusGrowth;
   const leaderPotongan = Math.floor(leaderBruto * 0.05);
