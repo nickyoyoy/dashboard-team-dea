@@ -31,35 +31,44 @@ export interface DailyChatSummary {
   afterSales?: number;
   repeatTag?: number;
   failed?: number;
+  wahaLeads?: number;
+  wacLeads?: number;
+  overlapCount?: number;
 }
+
+export type WahaSyncStatus = 'WORKING' | 'FAILED' | 'OFFLINE';
 
 export interface CrmFetchResult {
   orders: WacommerceOrderRecord[];
   source: 'live' | 'snapshot';
   syncedAt: string;
   chatsByDate?: Record<string, DailyChatSummary>;
+  wahaStatus?: WahaSyncStatus;
 }
 
 /**
- * Fetch aggregated daily inbound chats/leads (including non-closing / ghosting)
- * from WACommerce API via server-side aggregator (/api/wacommerce/chats-summary).
+ * Fetch aggregated daily inbound chats/leads (WA Tri WAHA + WA Commerce deduplicated per phone/day)
  */
-export async function fetchWacommerceChatsSummary(): Promise<
-  Record<string, DailyChatSummary> | undefined
-> {
+export async function fetchWacommerceChatsSummary(): Promise<{
+  byDate?: Record<string, DailyChatSummary>;
+  wahaStatus?: WahaSyncStatus;
+}> {
   try {
     const res = await fetch(`/api/wacommerce/chats-summary?_t=${Date.now()}`, {
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return undefined;
+    if (!res.ok) return {};
     const json = await res.json();
     if (json?.ok && json?.byDate && typeof json.byDate === 'object') {
-      return json.byDate as Record<string, DailyChatSummary>;
+      return {
+        byDate: json.byDate as Record<string, DailyChatSummary>,
+        wahaStatus: json.wahaStatus as WahaSyncStatus | undefined,
+      };
     }
   } catch {
     // Graceful fallback if chats endpoint unavailable
   }
-  return undefined;
+  return {};
 }
 
 const DEFAULT_TARGETS_BY_MONTH: Record<string, number> = {
@@ -138,12 +147,13 @@ export async function fetchWacommerceOrders(
             o.shipment?.trackingNumber || o.shipping?.trackingNumber || '',
           orderStatus: String(o.status || ''),
         }));
-        const chatsByDate = await fetchWacommerceChatsSummary();
+        const { byDate: chatsByDate, wahaStatus } = await fetchWacommerceChatsSummary();
         return {
           orders: cleaned,
           source: 'live',
           syncedAt,
           chatsByDate,
+          wahaStatus,
         };
       }
     }

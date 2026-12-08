@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CustomerHappinessSummary, DatePreset } from '../types';
-import { WacommerceOrderRecord, DailyChatSummary } from '../services/crmDataSource';
+import { WacommerceOrderRecord, DailyChatSummary, WahaSyncStatus } from '../services/crmDataSource';
 import { computeHappinessFromOrders } from '../services/happinessDataSource';
 import {
   CustomerDbPhoneProfile,
@@ -51,6 +51,8 @@ interface CustomerHappinessModuleProps {
   summary?: CustomerHappinessSummary;
   orders?: WacommerceOrderRecord[];
   chatsByDate?: Record<string, DailyChatSummary>;
+  wahaStatus?: WahaSyncStatus;
+  onOpenLiveChats?: () => void;
   dataSource?: 'live' | 'snapshot';
   syncedAt?: string;
   isSyncing?: boolean;
@@ -77,6 +79,8 @@ type BreakdownFilterType =
 export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = ({
   orders = [],
   chatsByDate,
+  wahaStatus,
+  onOpenLiveChats,
   dataSource = 'snapshot',
   syncedAt = '',
   isSyncing = false,
@@ -114,6 +118,23 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
   const liveDataset = useMemo(() => {
     return computeHappinessFromOrders(orders, startDate, endDate, chatsByDate, dbPhoneProfiles);
   }, [orders, startDate, endDate, chatsByDate, dbPhoneProfiles]);
+
+  // Aggregate WA Tri (WAHA) vs WA Commerce lead counts for selected date range
+  const periodChatSources = useMemo(() => {
+    let wahaLeads = 0;
+    let wacLeads = 0;
+    let overlapCount = 0;
+    if (chatsByDate) {
+      Object.entries(chatsByDate).forEach(([dStr, st]) => {
+        if (startDate && dStr < startDate) return;
+        if (endDate && dStr > endDate) return;
+        wahaLeads += st.wahaLeads || 0;
+        wacLeads += st.wacLeads || 0;
+        overlapCount += st.overlapCount || 0;
+      });
+    }
+    return { wahaLeads, wacLeads, overlapCount };
+  }, [chatsByDate, startDate, endDate]);
 
   // Cross-check period customer phones against NocoDB 348K Customer Profiling when Leads Breakdown is opened
   useEffect(() => {
@@ -496,92 +517,111 @@ export const CustomerHappinessModule: React.FC<CustomerHappinessModuleProps> = (
         </div>
       </div>
 
-      {/* 2. Top 5 Executive Stat Cards (Clean Executive Cards, No Rainbow Gradient) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3" aria-label="Ringkasan performa utama Customer Happiness">
-        {/* Stat 1: Revenue Attribution */}
-        <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Revenue Attribution</span>
-            <div className="w-6 h-6 rounded-md bg-[#EAF2E8] text-[#133326] flex items-center justify-center shrink-0">
-              <TrendingUp className="w-3.5 h-3.5" />
+      {/* 2. Top 5 Executive Stat Cards (R1 SalesPro Hierarchy: 1 Primary Solid Hero + 4 Crisp Surface Cards) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4" aria-label="Ringkasan performa utama Overview">
+        {/* Stat 1: Revenue Attribution — Primary Solid Focal Card */}
+        <div className="bg-[#127a60] text-white rounded-2xl p-4 shadow-sm flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-2xs font-semibold text-emerald-50/90 truncate">Revenue Attribution</span>
+            <div className="w-7 h-7 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
+          <div className="text-xl sm:text-2xl font-bold text-white tracking-tight font-sans tabular-nums truncate my-1">
             {formatCurrencyIDR(grandTotals.revenue)}
           </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
+          <div className="pt-2 mt-2 border-t border-white/15 flex items-center justify-between text-3xs text-emerald-50/90">
             <span>Cakupan:</span>
-            <span className="font-semibold text-slate-700">{periodCampaigns.length} Kampanye Aktif</span>
+            <span className="font-semibold text-white">{periodCampaigns.length} Kampanye Aktif</span>
           </div>
         </div>
 
-        {/* Stat 2: AOV (Average Order Value) - Req Tri */}
-        <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        {/* Stat 2: AOV (Average Order Value) */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-col justify-between hover:border-slate-300 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-2xs font-semibold text-slate-500 truncate">AOV (Rata-rata Order)</span>
-            <div className="w-6 h-6 rounded-md bg-[#EAF2E8] text-[#133326] flex items-center justify-center shrink-0">
-              <ShoppingBag className="w-3.5 h-3.5" />
+            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#127a60] flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
+          <div className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-1">
             {formatCurrencyIDR(overallAov)}
           </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
+          <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-500">
             <span>Rasio:</span>
-            <span className="font-semibold text-slate-700">Omzet ÷ {grandTotals.paid} Paid</span>
+            <span className="font-semibold text-slate-800">Omzet ÷ {grandTotals.paid} Paid</span>
           </div>
         </div>
 
-        {/* Stat 3: Total Chat / Leads Masuk (Termasuk Ghosting & Non-Closing) */}
-        <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
-            <span className="text-2xs font-semibold text-slate-500 truncate">Chat / Leads Masuk</span>
-            <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <MessagesSquare className="w-3.5 h-3.5" />
+        {/* Stat 3: Total Chat / Leads Masuk (WA Tri + WA Commerce Anti-Double-Count) */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-col justify-between hover:border-slate-300 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-2xs font-semibold text-slate-500 truncate">Leads Masuk (WA Tri + CS)</span>
+            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#127a60] flex items-center justify-center shrink-0">
+              <MessagesSquare className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
+          <div className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-1">
             {formatNumber(liveDataset.funnel.totalInboundLeads || grandTotals.chats)}
           </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
-            <span>Order CS / Loss:</span>
-            <span className="font-semibold text-slate-700">
-              {formatNumber(grandTotals.chats)} / <span className="text-rose-700">{formatNumber(liveDataset.funnel.lossSalesCount)}</span>
-            </span>
+          <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-3xs text-slate-500">
+            {wahaStatus === 'FAILED' || wahaStatus === 'OFFLINE' ? (
+              <>
+                <span className="text-amber-700 font-semibold truncate">WA Tri terputus</span>
+                {onOpenLiveChats && (
+                  <button
+                    type="button"
+                    onClick={onOpenLiveChats}
+                    className="text-[#127a60] font-bold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Scan QR
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="truncate">
+                  Tri: <strong className="text-slate-800">{formatNumber(periodChatSources.wahaLeads)}</strong> · CS: <strong className="text-slate-800">{formatNumber(periodChatSources.wacLeads)}</strong>
+                </span>
+                <span className="font-semibold text-rose-700 shrink-0">
+                  Loss {formatNumber(liveDataset.funnel.lossSalesCount)}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
         {/* Stat 4: Unpaid & Paid Won */}
-        <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-col justify-between hover:border-slate-300 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-2xs font-semibold text-slate-500 truncate">Pending / Paid Won</span>
-            <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <UserCheck className="w-3.5 h-3.5" />
+            <div className="w-7 h-7 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
-            {formatNumber(grandTotals.leads)} <span className="text-xs font-normal text-slate-400">/ {grandTotals.paid}</span>
+          <div className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-1">
+            {formatNumber(grandTotals.leads)} <span className="text-xs font-medium text-slate-400">/ {grandTotals.paid}</span>
           </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
+          <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-500">
             <span>Closing Rate:</span>
-            <span className="font-semibold text-emerald-800">{formatPercent(grandTotals.chats > 0 ? grandTotals.paid / grandTotals.chats : 0, 1)}</span>
+            <span className="font-semibold text-[#127a60]">{formatPercent(grandTotals.chats > 0 ? grandTotals.paid / grandTotals.chats : 0, 1)}</span>
           </div>
         </div>
 
-        {/* Stat 5: After-Sales Upsell Revenue (WACommerce) - Req Tri */}
-        <div className="bg-white rounded-xl p-3.5 border border-slate-200/90 shadow-card flex flex-col justify-between hover:border-slate-300 transition-colors">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        {/* Stat 5: After-Sales Upsell Revenue */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 flex flex-col justify-between hover:border-slate-300 transition-colors">
+          <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-2xs font-semibold text-slate-500 truncate">After-Sales Upsell</span>
-            <div className="w-6 h-6 rounded-md bg-[#EAF2E8] text-[#133326] flex items-center justify-center shrink-0">
-              <PackageCheck className="w-3.5 h-3.5" />
+            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-[#127a60] flex items-center justify-center shrink-0">
+              <PackageCheck className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-base sm:text-lg font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-0.5">
+          <div className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight font-sans tabular-nums truncate my-1">
             {formatCurrencyIDR(aftersalesData.totalUpsellRevenue)}
           </div>
-          <div className="pt-1.5 mt-1 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-400">
+          <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-3xs text-slate-500">
             <span>Closing WA:</span>
-            <span className="font-semibold text-emerald-800">{aftersalesData.upsellClosingCount} Won ({formatPercent(aftersalesData.upsellConversionPct / 100, 1)})</span>
+            <span className="font-semibold text-[#127a60]">{aftersalesData.upsellClosingCount} Won ({formatPercent(aftersalesData.upsellConversionPct / 100, 1)})</span>
           </div>
         </div>
       </div>

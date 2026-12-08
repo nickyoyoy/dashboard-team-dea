@@ -1,14 +1,13 @@
 import React from 'react';
 import { TeamDeaTab } from '../types';
 import {
+  LayoutDashboard,
+  Database,
   MessageSquare,
   Send,
   Users,
-  UserCheck,
-  HeartHandshake,
   PanelLeftClose,
   PanelLeftOpen,
-  Sparkles,
   X,
 } from 'lucide-react';
 
@@ -40,8 +39,26 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     icon: React.ComponentType<{ className?: string }>;
     badge?: string;
     badgeTone?: 'emerald' | 'amber' | 'slate';
-    section: 'operasional' | 'analitik';
+    section: 'utama' | 'operasional' | 'tim';
   }[] = [
+    {
+      id: 'customer-happiness',
+      label: 'Overview',
+      shortLabel: 'Overview',
+      icon: LayoutDashboard,
+      badge: `${campaignCount} Camp`,
+      badgeTone: 'emerald',
+      section: 'utama',
+    },
+    {
+      id: 'master-database',
+      label: 'CDP (Customer Data Platform)',
+      shortLabel: 'CDP',
+      icon: Database,
+      badge: '349K',
+      badgeTone: 'slate',
+      section: 'utama',
+    },
     {
       id: 'live-chats',
       label: 'Live Chats (WA Tri)',
@@ -61,29 +78,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       section: 'operasional',
     },
     {
-      id: 'master-database',
-      label: 'Customer Profiling',
-      shortLabel: 'Profiling',
-      icon: UserCheck,
-      section: 'operasional',
-    },
-    {
       id: 'crm-cs',
       label: 'WA Commerce (CRM CS)',
       shortLabel: 'CRM CS',
       icon: Users,
       badge: `${crmCsCount} CS`,
       badgeTone: 'slate',
-      section: 'analitik',
-    },
-    {
-      id: 'customer-happiness',
-      label: 'Customer Happiness',
-      shortLabel: 'Happiness',
-      icon: HeartHandshake,
-      badge: `${campaignCount} Camp`,
-      badgeTone: 'slate',
-      section: 'analitik',
+      section: 'tim',
     },
   ];
 
@@ -92,7 +93,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     onCloseMobile();
   };
 
-  const renderSection = (sectionKey: 'operasional' | 'analitik', title: string) => {
+  const renderSection = (sectionKey: 'utama' | 'operasional' | 'tim', title: string) => {
     const items = navItems.filter((i) => i.section === sectionKey);
     return (
       <div className="space-y-1">
@@ -118,26 +119,31 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={collapsed ? item.label : undefined}
               title={collapsed ? item.label : undefined}
-              className={`w-full flex items-center gap-3 rounded-xl transition-all text-left group relative ${
+              className={`w-full flex items-center gap-3 rounded-xl transition-all text-left group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#127a60] focus-visible:ring-offset-1 ${
                 collapsed ? 'justify-center px-2 py-2.5' : 'px-3 py-2.5'
               } ${
                 isActive
-                  ? 'bg-emerald-50/90 text-[#0D5C48] font-semibold border border-emerald-200/80 shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium border border-transparent'
+                  ? 'bg-[#127a60] text-white font-semibold shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 font-medium'
               }`}
             >
               <Icon
                 className={`w-4 h-4 shrink-0 transition-colors ${
-                  isActive ? 'text-[#127a60]' : 'text-slate-400 group-hover:text-slate-700'
+                  isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-700'
                 }`}
+                aria-hidden="true"
               />
               {!collapsed && (
                 <>
                   <span className="text-xs truncate flex-1">{item.label}</span>
                   {item.badge && (
                     <span
-                      className={`text-3xs px-1.5 py-0.5 rounded-full font-mono font-bold shrink-0 ${badgeClass}`}
+                      className={`text-3xs px-1.5 py-0.5 rounded-md font-mono font-bold shrink-0 ${
+                        isActive ? 'bg-white/20 text-white' : badgeClass
+                      }`}
                     >
                       {item.badge}
                     </span>
@@ -145,7 +151,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 </>
               )}
               {collapsed && isActive && (
-                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-[#127a60]" />
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-white" />
               )}
             </button>
           );
@@ -174,9 +180,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   <span className="font-bold text-xs tracking-tight text-slate-900 truncate">
                     SCENTPLUS
                   </span>
-                  <span className="text-3xs px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80 inline-flex items-center gap-0.5 shrink-0">
-                    <Sparkles className="w-2.5 h-2.5" />
-                    Dea
+                  <span className="text-3xs px-1.5 py-0.5 rounded-md bg-emerald-50 text-[#127a60] font-semibold border border-emerald-200/80 shrink-0">
+                    Team Dea
                   </span>
                 </div>
                 <p className="text-3xs text-slate-400 truncate">CRM &amp; Broadcast Suite</p>
@@ -215,8 +220,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           aria-label="Sidebar Navigasi Team Dea"
           className="flex-1 overflow-y-auto p-2.5 space-y-4"
         >
-          {renderSection('operasional', 'Operasional & Broadcast')}
-          {renderSection('analitik', 'Performa & Evaluasi')}
+          {renderSection('utama', 'Utama')}
+          {renderSection('operasional', 'Operasional')}
+          {renderSection('tim', 'Performa Tim CS')}
         </nav>
 
         {/* Bottom Footer */}

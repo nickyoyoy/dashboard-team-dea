@@ -11,25 +11,25 @@ interface HeaderProps {
 }
 
 const TAB_TITLES: Record<TeamDeaTab, { title: string; subtitle: string }> = {
+  'customer-happiness': {
+    title: 'Overview & Customer Happiness',
+    subtitle: 'Ringkasan leads WA Tri + WA Commerce, funnel closing, dan performa campaign',
+  },
+  'master-database': {
+    title: 'CDP (Customer Data Platform)',
+    subtitle: 'Database 349K customer unik, analitik OneID, dan Refill Radar',
+  },
   'live-chats': {
     title: 'Live Chats & Inbox (WA Business Tri)',
-    subtitle: 'Balas chat & broadcast langsung dari nomor WA Business Tri tanpa pegang HP',
+    subtitle: 'Balas chat dan broadcast langsung dari nomor WA Business Tri',
   },
   'broadcast-center': {
     title: 'Broadcast Center',
-    subtitle: 'Segmentasi target 252K customer, template copywriting & batching WA aman',
-  },
-  'master-database': {
-    title: 'Customer Profiling & CDP',
-    subtitle: 'Database 349K customer unik, analitik OneID CDP & Refill Radar dalam satu halaman terstruktur',
+    subtitle: 'Segmentasi target customer, template copywriting, dan batching WA aman',
   },
   'crm-cs': {
     title: 'WA Commerce (CRM CS)',
     subtitle: 'Monitoring omzet, konversi, dan komisi tim CS Team Dea',
-  },
-  'customer-happiness': {
-    title: 'Customer Happiness (WA)',
-    subtitle: 'Analisis funnel leads, paid conversion, dan evaluasi loss sales',
   },
 };
 
@@ -40,7 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSyncLive,
   onOpenMobileMenu,
 }) => {
-  const meta = TAB_TITLES[activeTab] || TAB_TITLES['live-chats'];
+  const meta = TAB_TITLES[activeTab] || TAB_TITLES['customer-happiness'];
 
   return (
     <header className="h-14 bg-white/95 border-b border-slate-200/80 sticky top-0 z-20 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0">

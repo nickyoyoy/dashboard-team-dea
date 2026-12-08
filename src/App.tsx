@@ -9,6 +9,7 @@ import {
   computeCrmSummary,
   WacommerceOrderRecord,
   DailyChatSummary,
+  WahaSyncStatus,
 } from './services/crmDataSource';
 import { SidebarNav } from './components/SidebarNav';
 import { Header } from './components/Header';
@@ -19,7 +20,7 @@ import { CrmModule } from './components/CrmModule';
 import { CustomerHappinessModule } from './components/CustomerHappinessModule';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TeamDeaTab>('live-chats');
+  const [activeTab, setActiveTab] = useState<TeamDeaTab>('customer-happiness');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [liveChatIntent, setLiveChatIntent] = useState<LiveChatIntent | null>(null);
@@ -34,6 +35,7 @@ export const App: React.FC = () => {
   const [crmChatsByDate, setCrmChatsByDate] = useState<
     Record<string, DailyChatSummary> | undefined
   >(undefined);
+  const [wahaStatus, setWahaStatus] = useState<WahaSyncStatus | undefined>(undefined);
   const [crmMonth, setCrmMonth] = useState<string>('2026-09');
   const [crmSource, setCrmSource] = useState<'live' | 'snapshot'>('snapshot');
   const [crmSyncedAt, setCrmSyncedAt] = useState<string>('');
@@ -45,6 +47,7 @@ export const App: React.FC = () => {
       const res = await fetchWacommerceOrders(forceLive);
       setCrmOrders(res.orders);
       setCrmChatsByDate(res.chatsByDate);
+      setWahaStatus(res.wahaStatus);
       setCrmSource(res.source);
       setCrmSyncedAt(res.syncedAt);
     } catch (err) {
@@ -126,6 +129,8 @@ export const App: React.FC = () => {
               summary={mockCustomerHappinessSummary}
               orders={crmOrders}
               chatsByDate={crmChatsByDate}
+              wahaStatus={wahaStatus}
+              onOpenLiveChats={() => setActiveTab('live-chats')}
               dataSource={crmSource}
               syncedAt={crmSyncedAt}
               isSyncing={isCrmSyncing}
