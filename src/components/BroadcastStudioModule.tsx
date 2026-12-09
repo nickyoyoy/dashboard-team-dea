@@ -1745,11 +1745,11 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <select
                       value={batchLimit}
                       onChange={(e) => setBatchLimit(Number(e.target.value))}
-                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
+                      className="flex-1 min-w-0 w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-[#127a60]/20 focus:border-[#127a60]"
                     >
                       <option value={25}>Batch: 25 Kontak (Sangat Aman)</option>
                       <option value={50}>Batch: 50 Kontak (Aman)</option>
@@ -1760,7 +1760,7 @@ export const BroadcastStudioModule: React.FC<BroadcastStudioModuleProps> = ({
                       type="button"
                       onClick={loadTargets}
                       disabled={isLoading}
-                      className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
+                      className="shrink-0 p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
                       title="Muat ulang daftar target"
                     >
                       <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
